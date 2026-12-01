@@ -24,7 +24,9 @@ class ContextPlanner:
 def _refund_index():
     documents = {f"other-{n}.md": "refund general policy" for n in range(5)}
     documents["policy.md"] = "Refund   POLICY"
-    return ContextIndex.from_documents(documents, embedding_provider=lambda _: [1.0])
+    return ContextIndex.from_documents(
+        documents, embedding_provider=lambda texts: [[1.0] for _ in texts]
+    )
 
 
 def test_default_service_promotes_sixth_candidate_before_context_budget():
@@ -72,7 +74,9 @@ def test_reranking_can_be_disabled():
 def test_reranking_does_not_add_documents_outside_the_candidate_pool():
     documents = {f"other-{n}.md": "refund general policy" for n in range(20)}
     documents["policy.md"] = "refund policy"
-    index = ContextIndex.from_documents(documents, embedding_provider=lambda _: [1.0])
+    index = ContextIndex.from_documents(
+        documents, embedding_provider=lambda texts: [[1.0] for _ in texts]
+    )
 
     record = AgentService(planner=ContextPlanner(), context_index=index).submit(
         "refund policy"

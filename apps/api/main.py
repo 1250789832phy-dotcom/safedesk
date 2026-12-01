@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import secrets
 from uuid import uuid4
@@ -8,11 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent.architecture import ArchitectureRuntime
 from agent.changes import evaluate_gate
+from agent.embedding_settings import EmbeddingSettings
 from agent.models import RepairSuggestion, TaskRequest, ToolResult
 from agent.service import AgentService
 from agent.settings import ModelSettings, SETTINGS_PATH
 from agent.tools import ToolError
 from apps.api.architecture import register_architecture
+from apps.api.embedding_settings import register_embedding_settings
 from apps.api.eval_hub import register_evaluation
 from apps.api.settings import register_settings
 from evaluation.hub import DEFAULT_DB, EvalHub
@@ -47,6 +50,13 @@ def create_app(
         load=service is None or settings_path is not None,
     )
     register_settings(app, settings)
+    embedding_settings = EmbeddingSettings(
+        agent_service, settings.lock,
+        Path(settings_path or SETTINGS_PATH).with_name("embedding-settings.json"),
+        load=service is None or settings_path is not None,
+        environment_managed=service is None and bool(os.getenv("SAFE_DESK_EMBEDDING_DOCUMENTS", "").strip()),
+    )
+    register_embedding_settings(app, embedding_settings)
     register_evaluation(app, EvalHub(evaluation_db))
     register_architecture(
         app, Path(evaluation_db).with_suffix(".architecture.sqlite3"),

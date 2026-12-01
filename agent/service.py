@@ -17,6 +17,7 @@ from agent.planner import (
 from agent.state import transition
 from agent.tools import ToolError, ToolRegistry
 from agent.verifier import RuleVerifier, Verdict, Verifier, verifier_from_environment
+from context.embedding_config import remote_index_from_environment
 from context.index import ContextIndex
 from context.retrieval import retrieve
 
@@ -67,17 +68,21 @@ class AgentService:
         import os
 
         from agent.tools import PROJECT_ROOT
-        from context.index import ContextIndex
 
-        context_index = ContextIndex.from_project(PROJECT_ROOT)
+        context_index = remote_index_from_environment()
+        retrieval_mode = "hybrid" if context_index is not None else "embedding"
+        if context_index is None:
+            context_index = ContextIndex.from_project(PROJECT_ROOT)
         verifier = verifier_from_environment()
+        planner = None
         if os.getenv("SAFE_DESK_MODEL", "mock").lower() == "openai":
             try:
                 planner = OpenAIResponsesPlanner.from_environment()
             except ValueError as error:
                 planner = UnavailablePlanner(str(error))
-            return cls(planner=planner, context_index=context_index, verifier=verifier)
-        return cls(context_index=context_index, verifier=verifier)
+        return cls(
+            planner=planner, context_index=context_index, retrieval_mode=retrieval_mode, verifier=verifier,
+        )
 
     def submit(
         self,
@@ -108,10 +113,17 @@ class AgentService:
 
         plan_request = request
         if self.context_index is not None:
-            mode, _, selection = retrieve(
-                self.context_index, request, mode=self.retrieval_mode,
-                rerank=self.rerank_context, token_budget=self.context_token_budget,
-            )
+            if self.retrieval_mode != "keyword":
+                record.retrieval_provider = getattr(
+                    self.context_index.embedding_provider, "name", "local_hash_embedding",
+                )
+            try:
+                mode, _, selection = retrieve(
+                    self.context_index, request, mode=self.retrieval_mode,
+                    rerank=self.rerank_context, token_budget=self.context_token_budget,
+                )
+            except (ValueError, RuntimeError) as error:
+                return self._fail(record, f"Context retrieval failed: {error}", "retrieval_error")
             record.retrieval_mode = mode
             record.context_sources = list(
                 dict.fromkeys(chunk.source for chunk in selection.included)

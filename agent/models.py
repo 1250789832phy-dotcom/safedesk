@@ -82,5 +82,6 @@ class TaskRecord(BaseModel):
     verification: VerificationResult | None = None
     clarification_question: str | None = None
     retrieval_mode: str = "disabled"
+    retrieval_provider: str | None = None
     context_sources: list[str] = Field(default_factory=list)
     context_truncated: bool = False

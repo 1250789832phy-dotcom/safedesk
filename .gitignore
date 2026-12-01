@@ -8,6 +8,7 @@ logs/
 *.log
 data/backups/
 data/model-settings.json
+data/embedding-settings.json
 data/task-history-*.json
 *.sqlite
 *.sqlite3

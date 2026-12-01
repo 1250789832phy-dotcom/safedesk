@@ -1,12 +1,13 @@
 import math
 import re
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
 
 DEFAULT_SEARCH_LIMIT = 5
+EmbeddingProvider = Callable[[list[str]], list[list[float]]]
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,27 @@ def _hash_embedding(text: str, dim: int = 256) -> list[float]:
             vector[hashed % dim] += -1.0 if hashed & 0x80000000 else 1.0
     magnitude = math.sqrt(sum(value * value for value in vector))
     return [value / magnitude for value in vector] if magnitude else vector
+
+
+def _hash_embeddings(texts: list[str]) -> list[list[float]]:
+    return [_hash_embedding(text) for text in texts]
+
+
+def _embed_batch(provider: EmbeddingProvider, texts: list[str]) -> list[list[float]]:
+    if not texts:
+        return []
+    expected = len(texts)
+    vectors = provider(texts)
+    if len(vectors) != expected:
+        raise ValueError(
+            f"Embedding provider returned {len(vectors)} vectors for {expected} inputs"
+        )
+    dimensions = {len(vector) for vector in vectors}
+    if len(dimensions) != 1 or 0 in dimensions:
+        raise ValueError(
+            f"Embedding provider returned inconsistent dimensions: {sorted(dimensions)}"
+        )
+    return vectors
 
 
 def chunk_markdown(text: str, source: str) -> list[Chunk]:
@@ -127,26 +149,24 @@ class ContextIndex:
     def __init__(
         self,
         chunks: list[Chunk],
-        embedding_provider: Callable[[str], list[float]] | None = _hash_embedding,
+        embedding_provider: EmbeddingProvider | None = _hash_embeddings,
     ):
+        """Build an index with one vector per input, in provider input order."""
         self.embedding_provider = embedding_provider
+        vectors = (
+            _embed_batch(embedding_provider, [chunk.text for chunk in chunks])
+            if embedding_provider is not None and chunks
+            else [None] * len(chunks)
+        )
         self.chunks = [
-            Chunk(
-                **{
-                    **chunk.__dict__,
-                    "vector": embedding_provider(chunk.text)
-                    if embedding_provider
-                    else None,
-                }
-            )
-            for chunk in chunks
+            replace(chunk, vector=vector) for chunk, vector in zip(chunks, vectors)
         ]
 
     @classmethod
     def from_documents(
         cls,
         documents: dict[str, str],
-        embedding_provider: Callable[[str], list[float]] | None = _hash_embedding,
+        embedding_provider: EmbeddingProvider | None = _hash_embeddings,
     ):
         chunks = []
         for source, text in documents.items():
@@ -160,7 +180,7 @@ class ContextIndex:
     def from_project(
         cls,
         root: Path,
-        embedding_provider: Callable[[str], list[float]] | None = _hash_embedding,
+        embedding_provider: EmbeddingProvider | None = _hash_embeddings,
     ):
         documents = {}
         for path in root.rglob("*"):
@@ -190,7 +210,7 @@ class ContextIndex:
         if mode in {"embedding", "hybrid"}:
             if self.embedding_provider is None:
                 raise ValueError("Embedding mode requires an embedding provider")
-            query_vector = self.embedding_provider(query)
+            query_vector = _embed_batch(self.embedding_provider, [query])[0]
             if mode == "embedding":
                 ranked = sorted(
                     (
@@ -201,7 +221,10 @@ class ContextIndex:
                     reverse=True,
                 )
                 matches = [chunk for score, chunk in ranked if score > 0][:limit]
-                return SearchResult("local_hash_embedding", matches)
+                return SearchResult(
+                    getattr(self.embedding_provider, "name", "local_hash_embedding"),
+                    matches,
+                )
         terms = {word.casefold() for word in re.findall(r"\w+", query) if len(word) > 1}
         ranked = []
         for chunk in self.chunks:

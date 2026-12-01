@@ -71,6 +71,44 @@
 
 配置模型后，每次核验最多额外发一个请求，受任务剩余时间约束；配置有误时不会静默退回离线规则。模型请求会将原始需求、候选答复和限长的工具证据发送给所配置的服务。已有离线评测命令继续使用离线规则。
 
+## 服务混合检索（可选）
+
+默认使用本地哈希索引。设置 `SAFE_DESK_EMBEDDING_DOCUMENTS` 后，服务在启动时用该 JSON 文件建索引（格式如 `{"policy.md": "Refunds are available within seven days."}`）。切分后的文档内容和后续任务的完整查询会发给配置的 Embedding 端点，即使 Planner 处于 mock 模式。远程模式不扫描仓库，也不自动回退到本地向量。配置或建索引失败会阻止启动；查询失败会记录为任务失败。首次联调可以用随仓库提供的 3 条公开样例。
+
+也可从工作台配置，无需在 PowerShell 输入密钥。正常启动 SafeDesk 并打开本机主页，展开「语义检索设置」，填写地址、模型、协议和 Embedding 专用 Key。先点「测试连接」查看返回的向量维度，再点「保存并启用公开样例」建索引。成功后用下面的公开问题验收。这个入口只索引三条随仓库提供的公开文档；自定义文档清单仍通过环境变量配置。
+
+随时可点击「恢复本地检索并清除密钥」，停止向 Embedding 服务发送后续查询。工作台配置使用当前 Windows 用户的 DPAPI 加密保存 Key，重启时会读取配置并重新建索引。若重建失败，工作台会提示并使用本地检索。显式设置 `SAFE_DESK_EMBEDDING_DOCUMENTS` 的启动配置优先于工作台配置。
+
+如果希望从终端联调，在第一个 PowerShell 窗口启动服务。Key 只在终端提示处输入，不写入文件：
+
+```powershell
+Set-Location -LiteralPath 'E:\科研\safedesk'
+$env:SAFE_DESK_EMBEDDING_DOCUMENTS = (Resolve-Path '.\examples\embedding-public-samples.json').Path
+$env:SAFE_DESK_EMBEDDING_PROTOCOL = 'dashscope'
+$env:SAFE_DESK_EMBEDDING_BASE_URL = 'https://cn-beijing.maas.qianwenaiapi.com/api/v1'
+$env:SAFE_DESK_EMBEDDING_MODEL = 'qwen3.7-text-embedding-flash'
+$env:SAFE_DESK_EMBEDDING_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Embedding API key' -AsSecureString)).Password
+try {
+    & '.\.venv\Scripts\python.exe' -X utf8 -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8001
+} finally {
+    Remove-Item Env:SAFE_DESK_EMBEDDING_KEY -ErrorAction SilentlyContinue
+    Remove-Item Env:SAFE_DESK_EMBEDDING_DOCUMENTS -ErrorAction SilentlyContinue
+}
+```
+
+在第二个 PowerShell 窗口请求 `/tasks`。为了只验证 Embedding，这一步要求 Planner 处于 mock 模式；若已配置真实 Planner，可先在网页工作台切到 mock。
+
+```powershell
+if ((Invoke-RestMethod 'http://127.0.0.1:8001/settings/model').mode -eq 'mock') {
+    Invoke-RestMethod 'http://127.0.0.1:8001/tasks' -Method Post -ContentType 'application/json' -Body '{"task":"How can I get my money back?"}' |
+        Select-Object retrieval_mode, retrieval_provider, context_sources, status, report
+} else {
+    Write-Warning 'Planner is not in mock mode; no task was sent.'
+}
+```
+
+验收看 `retrieval_mode=hybrid`、`retrieval_provider=api:qwen3.7-text-embedding-flash` 和 `context_sources` 首项 `refund.md`。Mock Planner 仍可能把这条查询标成 `clarifying`，检索结果已在规划之前写入任务记录。
+
 ## 评测结果
 
 评测集 6 个用例，覆盖文件读取、澄清、检索命中与未命中、

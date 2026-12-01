@@ -47,7 +47,9 @@ def test_mock_embedding_retrieves_similar_vectors():
             "docs/a.md": "The purchase may be refunded after seven days.",
             "docs/b.md": "Reboot the router to restore Wi-Fi.",
         },
-        embedding_provider=lambda text: [1.0, 0.0] if "refund" in text else [0.0, 1.0],
+        embedding_provider=lambda texts: [
+            [1.0, 0.0] if "refund" in text else [0.0, 1.0] for text in texts
+        ],
     )
 
     result = index.search("refund purchase", mode="embedding")
