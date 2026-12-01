@@ -6,11 +6,13 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent.architecture import ArchitectureRuntime
 from agent.changes import evaluate_gate
 from agent.models import RepairSuggestion, TaskRequest, ToolResult
 from agent.service import AgentService
 from agent.settings import ModelSettings, SETTINGS_PATH
 from agent.tools import ToolError
+from apps.api.architecture import register_architecture
 from apps.api.eval_hub import register_evaluation
 from apps.api.settings import register_settings
 from evaluation.hub import DEFAULT_DB, EvalHub
@@ -33,6 +35,8 @@ class ApplyConfirmation(BaseModel):
 def create_app(
     service: AgentService | None = None, *, settings_path=None, planner_factory=None,
     evaluation_db: Path | str = DEFAULT_DB,
+    architecture_runtime: ArchitectureRuntime | None = None,
+    architecture_configuration_provider=None, architecture_model_client_factory=None,
 ) -> FastAPI:
     agent_service = service or AgentService.from_environment()
     app = FastAPI(title="SafeDesk Agent")
@@ -44,6 +48,12 @@ def create_app(
     )
     register_settings(app, settings)
     register_evaluation(app, EvalHub(evaluation_db))
+    register_architecture(
+        app, Path(evaluation_db).with_suffix(".architecture.sqlite3"),
+        agent_service, settings, runtime=architecture_runtime,
+        configuration_provider=architecture_configuration_provider,
+        model_client_factory=architecture_model_client_factory,
+    )
     repair_limit = 2
 
     def run_fixed_tests():

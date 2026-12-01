@@ -1,0 +1,5 @@
+# Planner and Verifier design
+
+Keep the existing Planner, tool registry, and behavior evaluation. Both the legacy JSON plan and native function calling give a candidate answer to a separate Verifier before the task can succeed. The Verifier receives the original request, candidate answer, and copies of executed tool results. It has no tool interface and never receives the Planner's conversation or plan.
+
+Start offline with deterministic checks for test execution evidence and explicit file write claims. An explicitly configured verifier model adds semantic review with a fresh, tool-free request using dedicated verifier configuration. It reads compact evidence, treats it as untrusted, and returns a typed decision and reason. Offline rules have limited language coverage and do not claim semantic verification. Recorded failures distinguish rejection, missing evidence, verifier errors, and timeout. Keep the candidate answer and original tool results for audit; never retry, execute repairs, or roll back as part of verification. The existing change and repair endpoints retain their separate confirmation flow.

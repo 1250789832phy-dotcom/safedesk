@@ -224,7 +224,8 @@
         retrieval_mode: task.retrieval_mode,
         context_sources: task.context_sources,
         context_truncated: task.context_truncated,
-        tools: task.trace
+        tools: task.trace,
+        verification: task.verification || null
       }, null, 2);
       $("report").textContent = task.report || "暂无任务报告。";
       renderTaskList();

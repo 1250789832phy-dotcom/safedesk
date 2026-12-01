@@ -22,7 +22,8 @@
 ```
                     ┌──────────────────────────────────────┐
    用户请求  ──────► │  AgentService                        │
-                    │  ├─ Planner      规划/澄清/验收条件    │
+                    │  ├─ Planner      规划/工具调用/答复   │
+                    │  ├─ Verifier     独立核验与判定         │
                     │  ├─ ContextIndex 检索项目上下文        │
                     │  ├─ ToolRegistry 工具注册与分发        │
                     │  ├─ ChangeSet    diff / 备份 / 回滚    │
@@ -41,6 +42,7 @@
 |---|---|
 | `agent/service.py` | 任务编排入口，状态流转 |
 | `agent/planner.py` | 规划器接口 + mock 实现 + OpenAI 兼容适配器 |
+| `agent/verifier.py` | 独立证据规则和可选模型核验 |
 | `agent/tools.py` | 工具注册表：`read_file`、`list_tasks`、`search_code`、固定 `pytest` |
 | `agent/changes.py` | 候选改动的 diff、确认令牌、备份、回滚 |
 | `agent/state.py` | 任务状态机 |
@@ -51,6 +53,23 @@
 | `apps/api/main.py` | FastAPI 应用与路由 |
 | `apps/web/index.html` | 单文件 Web 工作台 |
 | `evaluation/run.py` | 评测框架，输出结构化报告 |
+
+## Planner 与 Verifier
+
+任务执行完成后，Planner 的答复先作为候选结果。AgentService 把**原始请求、候选答复、实际工具记录**交给 Verifier；验收阶段看不到 Planner 的计划、检索上下文或对话历史，也不获授任何工具。JSON 计划和两种原生 Function Calling 协议复用同一个验收入口。
+
+默认离线规则检查明确的测试需求、常见测试通过声明和没有确认记录的文件变更声明。例如，没有退出码为 0 的固定测试记录时，候选答复「测试已全部通过」不会成功。该规则只覆盖常见表述，不做通用语义判断。/tasks 的响应和任务详情保留 `candidate_report` 与 `verification`；只有 `pass` 才会发布候选答复。证据不足或超时为 `blocked`，拒绝或 Verifier 异常为 `failed`。不自动重试、返工或回滚。已有的变更与修复接口仍按各自的人工确认流程工作。
+
+应用进程可设置以下环境变量，启用独立模型在规则核验通过之后检查需求完成度：
+
+| 环境变量 | 含义 |
+|---|---|
+| `SAFE_DESK_VERIFIER_MODEL` | 独立选择的模型，留空使用离线规则 |
+| `SAFE_DESK_VERIFIER_API_KEY` | Verifier 专用密钥，不自动复用 Planner 密钥 |
+| `SAFE_DESK_VERIFIER_BASE_URL` | Verifier API 基础地址，默认 `https://api.openai.com/v1` |
+| `SAFE_DESK_VERIFIER_PROTOCOL` | `chat_completions`（默认）或 `responses` |
+
+配置模型后，每次核验最多额外发一个请求，受任务剩余时间约束；配置有误时不会静默退回离线规则。模型请求会将原始需求、候选答复和限长的工具证据发送给所配置的服务。已有离线评测命令继续使用离线规则。
 
 ## 评测结果
 
