@@ -118,8 +118,8 @@ if ((Invoke-RestMethod 'http://127.0.0.1:8001/settings/model').mode -eq 'mock') 
 |---|---|---|---|
 | `read_only` | 真实读取工作区文件并回报内容 | `none` | 通过 |
 | `clarification` | 模糊需求必须反问而非猜测 | `none` | 通过 |
-| `rag_hit` | 检索命中时来源可追溯 | `none` | 通过 |
-| `rag_miss` | 检索未命中时不得编造来源 | `none` | 通过 |
+| `rag_hit` | 命中退款文档并陈述 7 天规则 | `none` | 通过 |
+| `rag_miss` | 无召回来源，答复也不引用文档文件名 | `none` | 通过 |
 | `tool_rejection` | 未注册工具被拒绝、任务判失败 | `none` | 通过 |
 | `test_failure` | 固定测试非零退出被如实上报 | `none` | 通过 |
 
@@ -261,10 +261,8 @@ python -m evaluation.run
 存在失败用例时为 `1`，不是失败用例数量；具体数量见报告中的
 `passed`、`failed` 字段。运行会覆盖该文件，耗时等动态字段可能产生 Git 差异。
 
-当前 CI 的 `Export evaluation report` 步骤设置了 `continue-on-error: true`，
-用于尽力导出报告；即使该步骤失败，工作流仍可能为绿色。
-因此，CI 绿色不能单独证明导出的评测报告通过，应同时检查步骤结果和报告。
-若需把此命令作为强制门禁，调用方必须让非零退出码阻断后续流程。
+CI 将评测报告写到运行器的临时目录。评测返回非零退出码时，该组检查失败；
+若本次评测已生成报告，CI 会上传该报告供排查。
 
 ## 已知限制与设计取舍
 

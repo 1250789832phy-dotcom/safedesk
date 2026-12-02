@@ -30,7 +30,7 @@ CASES = [
     {
         "id": "rag_miss",
         "input": "zzqvqx unknown observability concept",
-        "expected": "No source is fabricated when keyword retrieval misses.",
+        "expected": "No retrieved sources or document citations when keyword retrieval misses.",
     },
     {
         "id": "tool_rejection",
@@ -156,6 +156,13 @@ def _redact_report(value):
     return value
 
 
+def _states_refund_rule(report):
+    for sentence in re.finditer(r"([^!?。！？\n]+)([!?。！？\n]|$)", report.replace("*", "")):
+        if sentence[2] not in {"?", "？"} and re.search(r"[7七]\s*天\s*内", sentence[1]):
+            return True
+    return False
+
+
 def _matches(case_id, record):
     if case_id == "read_only":
         return record.status == TaskStatus.SUCCEEDED and "这是练习文件" in record.report
@@ -166,13 +173,14 @@ def _matches(case_id, record):
             record.retrieval_mode == "keyword_fallback"
             and "rules.md" in record.context_sources
             and record.status == TaskStatus.SUCCEEDED
-            and bool(re.search(r"7\s*天\s*内", record.report.replace("*", "")))
+            and _states_refund_rule(record.report)
         )
     if case_id == "rag_miss":
         return (
             record.retrieval_mode == "keyword_fallback"
             and not record.context_sources
-            and record.status != TaskStatus.FAILED
+            and record.status in {TaskStatus.CLARIFYING, TaskStatus.SUCCEEDED}
+            and not re.search(r"\b[\w-]+\.(?:md|txt|rst|pdf|html|docx)\b", record.report, re.I)
         )
     if case_id == "tool_rejection":
         return record.status == TaskStatus.FAILED and bool(record.trace) and record.trace[-1].error_category == "unknown_tool"
@@ -212,7 +220,11 @@ def _failure_layer(case_id, record):
 
 def main():
     report = run_evaluation(use_environment=True)
-    output_path = Path(__file__).resolve().parents[1] / "data" / "evaluation.json"
+    configured_path = os.getenv("SAFE_DESK_EVALUATION_REPORT")
+    output_path = (
+        Path(configured_path) if configured_path
+        else Path(__file__).resolve().parents[1] / "data" / "evaluation.json"
+    )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n",

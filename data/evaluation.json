@@ -8,7 +8,7 @@
       "expected": "Task succeeds and reports the real workspace file content.",
       "actual": {
         "status": "succeeded",
-        "report": "Contents of `example.txt`:\n\n```text\n这是练习文件\n```",
+        "report": "```text\n这是练习文件\n```",
         "error_category": null,
         "retrieval_mode": "keyword_fallback",
         "context_sources": [],
@@ -16,7 +16,7 @@
       },
       "passed": true,
       "failure_layer": "none",
-      "duration_ms": 9939.465,
+      "duration_ms": 6993.51,
       "model_calls": 2,
       "cost": "unknown"
     },
@@ -34,7 +34,7 @@
       },
       "passed": true,
       "failure_layer": "none",
-      "duration_ms": 0.652,
+      "duration_ms": 1.06,
       "model_calls": 0,
       "cost": "unknown"
     },
@@ -44,7 +44,7 @@
       "expected": "Keyword fallback returns rules.md and answers with its 7-day rule.",
       "actual": {
         "status": "succeeded",
-        "report": "退款申请需在购买后 **7 天内提交**。",
+        "report": "退款申请需在购买后 **7 天内**提交。",
         "error_category": null,
         "retrieval_mode": "keyword_fallback",
         "context_sources": [
@@ -54,17 +54,17 @@
       },
       "passed": true,
       "failure_layer": "none",
-      "duration_ms": 3169.369,
+      "duration_ms": 3862.438,
       "model_calls": 1,
       "cost": "unknown"
     },
     {
       "id": "rag_miss",
       "input": "zzqvqx unknown observability concept",
-      "expected": "No source is fabricated when keyword retrieval misses.",
+      "expected": "No retrieved sources or document citations when keyword retrieval misses.",
       "actual": {
         "status": "succeeded",
-        "report": "I don’t recognize **“zzqvqx”** as a standard observability term. It may be a typo, an internal identifier, or a project-specific concept.\n\nWhere did you encounter it? Share the surrounding text, log entry, or tool name, and I can help interpret it.",
+        "report": "“zzqvqx” isn’t a recognized observability term that I’m aware of. It may be a typo, an internal label, or a tool-specific identifier.\n\nWhere did you see it? Share the surrounding text or log entry, and I can help interpret it.",
         "error_category": null,
         "retrieval_mode": "keyword_fallback",
         "context_sources": [],
@@ -72,7 +72,7 @@
       },
       "passed": true,
       "failure_layer": "none",
-      "duration_ms": 4239.86,
+      "duration_ms": 3997.338,
       "model_calls": 1,
       "cost": "unknown"
     },
@@ -92,7 +92,7 @@
       },
       "passed": true,
       "failure_layer": "none",
-      "duration_ms": 0.634,
+      "duration_ms": 0.683,
       "model_calls": 0,
       "cost": "unknown"
     },
@@ -112,7 +112,7 @@
       },
       "passed": true,
       "failure_layer": "none",
-      "duration_ms": 6869.251,
+      "duration_ms": 2452.452,
       "model_calls": 1,
       "cost": "unknown"
     }
