@@ -60,3 +60,17 @@ def test_eval_cli_keeps_report_on_exit_one(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "run_evaluation", lambda *, use_environment: bad_report)
     assert run.main() == 1
     assert json.loads((tmp_path / "data" / "evaluation.json").read_text()) == bad_report
+
+
+def test_eval_cli_supports_non_utf8_windows_stdout(monkeypatch, tmp_path):
+    import io
+    from contextlib import redirect_stdout
+    from evaluation import run
+
+    report = {"passed": 1, "failed": 0, "cases": [{"report": "退款须在 7 天内申请"}]}
+    monkeypatch.setattr(run, "__file__", str(tmp_path / "evaluation" / "run.py"))
+    monkeypatch.setattr(run, "run_evaluation", lambda *, use_environment: report)
+    with io.TextIOWrapper(io.BytesIO(), encoding="cp1252") as console:
+        with redirect_stdout(console):
+            assert run.main() == 0
+    assert "退款" in (tmp_path / "data" / "evaluation.json").read_text(encoding="utf-8")

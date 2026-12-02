@@ -218,7 +218,8 @@ def main():
         json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    # GitHub's Windows runners can use a legacy encoding for redirected stdout.
+    print(json.dumps(report, ensure_ascii=True, indent=2))
     return 0 if report["failed"] == 0 else 1
 
 
