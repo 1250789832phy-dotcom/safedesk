@@ -1,7 +1,9 @@
 from fastapi import APIRouter, FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse
 
-from evaluation.hub import MAX_VERSION, Dataset, EvalHub, RunConfig
+from evaluation.hub import (
+    MAX_VERSION, Dataset, EmbeddingEvaluationError, EvalHub, ProviderUnavailable, RunConfig,
+)
 
 
 def register_evaluation(app: FastAPI, hub: EvalHub) -> None:
@@ -46,12 +48,20 @@ def evaluation_router(hub: EvalHub) -> APIRouter:
         except KeyError as error:
             raise HTTPException(404, error.args[0]) from error
 
+    @router.get("/providers")
+    def list_providers():
+        return hub.list_providers()
+
     @router.post("/runs", status_code=201)
     def run_evaluation(config: RunConfig):
         try:
             return hub.run(**config.model_dump())
         except KeyError as error:
             raise HTTPException(404, error.args[0]) from error
+        except ProviderUnavailable as error:
+            raise HTTPException(409, str(error)) from error
+        except EmbeddingEvaluationError as error:
+            raise HTTPException(502, str(error)) from error
 
     @router.get("/runs")
     def list_runs(limit: int = Query(50, ge=1, le=100)):

@@ -48,6 +48,23 @@ def test_evaluation_runs_compare_final_context_with_same_snapshot(tmp_path):
     compared = reopened.compare(before["id"], after["id"])
     assert compared["delta"]["context_hit_rate"] == 1.0
     assert compared["changed_cases"] == [{"id": "hit", "before": False, "after": True}]
+    assert before["config"]["similarity_threshold"] == 0.25
+
+
+def test_evaluation_records_and_applies_similarity_threshold(tmp_path):
+    hub = EvalHub(tmp_path / "hub.sqlite3")
+    dataset = {
+        "name": "threshold-demo",
+        "documents": {"remote.md": "remote answer", "expected.md": "answer target"},
+        "cases": [{"id": "target", "query": "target", "expected_source": "expected.md"}],
+    }
+    hub.register(dataset)
+    report = hub.run(
+        "threshold-demo", 1, mode="hybrid", rerank=False,
+        similarity_threshold=1.0,
+    )
+
+    assert report["config"]["similarity_threshold"] == 1.0
 
 
 def test_api_creates_runs_rejects_invalid_cases_and_cross_version_comparison(tmp_path):

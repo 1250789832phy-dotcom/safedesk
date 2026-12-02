@@ -102,6 +102,7 @@ def test_dashscope_native_response_maps_vectors_by_index(index_field):
         assert request.headers["Authorization"] == "Bearer fixture-key"
         assert json.loads(request.content) == {
             "model": "fixture-model", "input": {"texts": ["alpha", "beta"]},
+            "parameters": {"text_type": "document"},
         }
         return httpx.Response(200, json={"output": {"embeddings": [
             {index_field: 1, "embedding": [0.0, 1.0]},
@@ -167,3 +168,52 @@ def test_opt_in_api_diagnostics_display_unknown_code_and_redact_key():
         "Embedding API returned HTTP 400 (UnsupportedModel): "
         "Model unavailable Bearer [redacted] [request_id=abc-123]"
     )
+
+
+def test_dashscope_uses_separate_cached_vectors_for_queries_and_documents():
+    requests = []
+
+    def handle(request):
+        body = json.loads(request.content)
+        role = body.get("parameters", {}).get("text_type")
+        texts = body["input"]["texts"]
+        requests.append((role, texts))
+        return httpx.Response(200, json={"output": {"embeddings": [
+            {"text_index": i, "embedding": [1, 0] if role == "document" else [0, 1]}
+            for i, _ in enumerate(texts)
+        ]}})
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        provider = ApiEmbedding(
+            client, base_url="https://embedding.example/api/v1", api_key="fixture-key",
+            model="fixture-model", protocol="dashscope",
+        )
+        first = ContextIndex.from_documents({"first.md": "same text", "copy.md": "same text"}, provider)
+        assert not first.search("same text", mode="embedding").matches
+        second = ContextIndex.from_documents({"first.md": "same text", "changed.md": "new text"}, provider)
+        assert not second.search("same text", mode="embedding").matches
+        assert first.chunks[0].vector == first.chunks[1].vector == second.chunks[0].vector == [1, 0]
+    assert requests == [
+        ("document", ["same text"]), ("query", ["same text"]), ("document", ["new text"]),
+    ]
+
+
+def test_embedding_cache_does_not_reuse_failed_calls_or_return_mutable_entries():
+    count = 0
+
+    def handle(request):
+        nonlocal count
+        count += 1
+        assert "parameters" not in json.loads(request.content)
+        if count == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [1, 2]}]})
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        provider = _provider(client)
+        with pytest.raises(RuntimeError, match="503"):
+            provider.embed(["alpha"], text_type="query")
+        vector = provider.embed(["alpha"], text_type="query")
+        vector[0][0] = -1
+        assert provider.embed(["alpha"], text_type="query") == [[1, 2]]
+    assert count == 2

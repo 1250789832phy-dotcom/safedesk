@@ -1,11 +1,18 @@
 """A batched client for OpenAI-compatible and DashScope Embeddings endpoints."""
 
+from collections import OrderedDict
 from contextlib import nullcontext
+from hashlib import sha256
+from threading import Lock
+from typing import Literal
 import math
 import re
 
 import httpx
 
+
+TextType = Literal["document", "query"]
+_CACHE_LIMITS = {"document": 1024, "query": 256}
 
 _KNOWN_ERROR_CODES = {
     "InvalidApiKey", "InvalidParameter", "InvalidModel", "ModelNotFound",
@@ -70,6 +77,7 @@ class ApiEmbedding:
         if protocol not in {"openai", "dashscope"}:
             raise ValueError("Unknown embedding API protocol")
         self._client = client
+        self.protocol = protocol
         self._dashscope = protocol == "dashscope"
         if self._dashscope and not url.path.endswith("/api/v1"):
             raise ValueError("DashScope base URL must end with /api/v1")
@@ -81,12 +89,41 @@ class ApiEmbedding:
         self.model = model.strip()
         self.name = f"api:{self.model}"
         self.dim: int | None = None
+        self._lock = Lock()
+        self._cache: dict[TextType, OrderedDict[bytes, tuple[float, ...]]] = {
+            "document": OrderedDict(), "query": OrderedDict(),
+        }
 
     def __call__(self, texts: list[str]) -> list[list[float]]:
+        return self.embed(texts, text_type="document")
+
+    def embed(self, texts: list[str], *, text_type: TextType) -> list[list[float]]:
+        if text_type not in _CACHE_LIMITS:
+            raise ValueError("Unsupported embedding text type")
         if not texts:
             return []
         if any(not text.strip() for text in texts):
             raise ValueError("Embedding inputs must be non-empty")
+        keys = [sha256(text.encode("utf-8")).digest() for text in texts]
+        with self._lock:
+            cache = self._cache[text_type]
+            resolved = {}
+            missing = {}
+            for key, text in zip(keys, texts):
+                if key in cache:
+                    cache.move_to_end(key)
+                    resolved[key] = cache[key]
+                else:
+                    missing[key] = text
+            if missing:
+                values = self._fetch(list(missing.values()), text_type=text_type)
+                for key, vector in zip(missing, values):
+                    cache[key] = resolved[key] = tuple(vector)
+                    if len(cache) > _CACHE_LIMITS[text_type]:
+                        cache.popitem(last=False)
+            return [list(resolved[key]) for key in keys]
+
+    def _fetch(self, texts: list[str], *, text_type: TextType) -> list[list[float]]:
         vectors = []
         client_context = (
             nullcontext(self._client) if self._client is not None
@@ -94,12 +131,19 @@ class ApiEmbedding:
         )
         with client_context as client:
             for start in range(0, len(texts), self._batch_size):
-                vectors.extend(self._request(client, texts[start : start + self._batch_size]))
+                vectors.extend(self._request(
+                    client, texts[start : start + self._batch_size], text_type=text_type,
+                ))
         return vectors
 
-    def _request(self, client: httpx.Client, batch: list[str]) -> list[list[float]]:
+    def _request(
+        self, client: httpx.Client, batch: list[str], *, text_type: TextType,
+    ) -> list[list[float]]:
         if self._dashscope:
-            request_body = {"model": self.model, "input": {"texts": batch}}
+            request_body = {
+                "model": self.model, "input": {"texts": batch},
+                "parameters": {"text_type": text_type},
+            }
         else:
             request_body = {"model": self.model, "input": batch, "encoding_format": "float"}
         try:

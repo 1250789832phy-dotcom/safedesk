@@ -152,3 +152,38 @@ def test_startup_index_failure_allows_retry_with_saved_key(setup, monkeypatch):
             "/settings/embedding", headers=HEADERS, json={**CONFIG, "api_key": ""},
         ).status_code == 200
         assert client.get("/settings/embedding").json()["source"] == "saved"
+
+
+def test_eval_can_select_configured_provider_and_reuse_vectors(setup):
+    app, batches, _ = setup
+    with app() as client:
+        dataset = {
+            "name": "demo", "documents": {"policy.md": "Refunds available."},
+            "cases": [{"id": "refund", "query": QUERY, "expected_source": "policy.md"}],
+        }
+        assert client.post("/eval/datasets", json=dataset).status_code == 201
+        config = {"dataset": "demo", "version": 1, "mode": "hybrid"}
+        api_config = {**config, "provider": "api"}
+        assert client.post("/eval/runs", json=api_config).status_code == 409
+        assert client.get("/eval/runs").json() == []
+        assert client.get("/eval/providers").json()[1] == {"id": "api", "available": False}
+        assert client.put("/settings/embedding", headers=HEADERS, json=CONFIG).status_code == 200
+        available = client.get("/eval/providers")
+        assert available.json()[1] == {
+            "id": "api", "available": True, "name": "api:fixture-model", "protocol": "dashscope", "dimensions": 2,
+        }
+        assert CONFIG["api_key"] not in available.text
+        assert client.post("/eval/runs", json={**api_config, "mode": "keyword"}).status_code == 422
+        local = client.post("/eval/runs", json={**config, "provider": "local_hash"})
+        assert local.status_code == 201
+        assert local.json()["embedding"]["name"] == "local_hash_embedding"
+        assert len(batches) == 1  # Only the public samples used when saving settings.
+        for _ in range(2):
+            reply = client.post("/eval/runs", json=api_config)
+            assert reply.status_code == 201
+            assert reply.json()["config"]["provider"] == "api"
+            assert reply.json()["embedding"]["name"] == "api:fixture-model"
+            assert reply.json()["metrics"]["hit_at_1"] == 1.0
+            assert CONFIG["api_key"] not in reply.text
+        assert client.post("/tasks", json={"task": QUERY}).json()["context_sources"][0] == "refund.md"
+        assert batches[1:] == [[dataset["documents"]["policy.md"]], [QUERY]]

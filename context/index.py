@@ -5,8 +5,12 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
+from context.embedding import TextType
+from context.text_units import _units
+
 
 DEFAULT_SEARCH_LIMIT = 5
+MIN_COSINE = 0.25
 EmbeddingProvider = Callable[[list[str]], list[list[float]]]
 
 
@@ -51,11 +55,14 @@ def _hash_embeddings(texts: list[str]) -> list[list[float]]:
     return [_hash_embedding(text) for text in texts]
 
 
-def _embed_batch(provider: EmbeddingProvider, texts: list[str]) -> list[list[float]]:
+def _embed_batch(
+    provider: EmbeddingProvider, texts: list[str], *, text_type: TextType,
+) -> list[list[float]]:
     if not texts:
         return []
     expected = len(texts)
-    vectors = provider(texts)
+    embed = getattr(provider, "embed", None)
+    vectors = embed(texts, text_type=text_type) if callable(embed) else provider(texts)
     if len(vectors) != expected:
         raise ValueError(
             f"Embedding provider returned {len(vectors)} vectors for {expected} inputs"
@@ -154,7 +161,7 @@ class ContextIndex:
         """Build an index with one vector per input, in provider input order."""
         self.embedding_provider = embedding_provider
         vectors = (
-            _embed_batch(embedding_provider, [chunk.text for chunk in chunks])
+            _embed_batch(embedding_provider, [chunk.text for chunk in chunks], text_type="document")
             if embedding_provider is not None and chunks
             else [None] * len(chunks)
         )
@@ -201,16 +208,19 @@ class ContextIndex:
         return cls.from_documents(documents, embedding_provider)
 
     def search(
-        self, query: str, mode: str = "keyword", *, limit: int = DEFAULT_SEARCH_LIMIT
+        self, query: str, mode: str = "keyword", *, limit: int = DEFAULT_SEARCH_LIMIT,
+        similarity_threshold: float = MIN_COSINE,
     ) -> SearchResult:
         if mode not in {"keyword", "embedding", "hybrid"}:
             raise ValueError(f"Unsupported retrieval mode: {mode}")
         if limit < 1:
             raise ValueError("Search limit must be positive")
+        if not -1.0 <= similarity_threshold <= 1.0:
+            raise ValueError("Similarity threshold must be between -1 and 1")
         if mode in {"embedding", "hybrid"}:
             if self.embedding_provider is None:
                 raise ValueError("Embedding mode requires an embedding provider")
-            query_vector = _embed_batch(self.embedding_provider, [query])[0]
+            query_vector = _embed_batch(self.embedding_provider, [query], text_type="query")[0]
             if mode == "embedding":
                 ranked = sorted(
                     (
@@ -225,18 +235,20 @@ class ContextIndex:
                     getattr(self.embedding_provider, "name", "local_hash_embedding"),
                     matches,
                 )
-        terms = {word.casefold() for word in re.findall(r"\w+", query) if len(word) > 1}
+        terms = {term for term in _units(query) if len(term) > 1}
         ranked = []
         for chunk in self.chunks:
             text = f"{chunk.heading or ''}\n{chunk.text}".casefold()
-            score = sum(term in text for term in terms)
+            score = len(terms & _units(text))
             ranked.append((score, chunk))
         if mode == "hybrid":
             max_keyword = max((score for score, _ in ranked), default=0) or 1
             combined = []
             for keyword_score, chunk in ranked:
                 cosine = _cosine(query_vector, chunk.vector or [])
-                if keyword_score or cosine > 0:
+                if keyword_score == 0 and cosine < similarity_threshold:
+                    continue
+                if keyword_score or cosine >= similarity_threshold:
                     score = (
                         0.5 * keyword_score / max_keyword
                         + 0.5 * (cosine + 1) / 2

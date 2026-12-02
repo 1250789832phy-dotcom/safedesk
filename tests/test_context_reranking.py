@@ -119,3 +119,16 @@ def test_reranker_prefers_more_query_words_when_literal_phrase_is_absent():
     ranked = rerank_chunks("refund policy", index.chunks)
 
     assert [chunk.source for chunk in ranked] == ["both.md", "one.md", "tie.md"]
+
+
+def test_reranker_uses_chinese_bigrams_for_coverage():
+    index = ContextIndex.from_documents(
+        {
+            "shipping.md": "物流查询快递轨迹更新",
+            "refund.md": "商品七天内可以退款",
+        }
+    )
+
+    ranked = rerank_chunks("物流轨迹", index.chunks)
+
+    assert ranked[0].source == "shipping.md"

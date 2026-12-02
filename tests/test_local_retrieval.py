@@ -153,6 +153,54 @@ def test_hybrid_does_not_invent_matches_for_empty_query():
     assert index.search("", mode="hybrid").matches == []
 
 
+def test_hybrid_filters_vector_only_matches_below_configured_threshold():
+    index = ContextIndex.from_documents(
+        {"below.md": "below", "boundary.md": "boundary", "keyword.md": "refund policy"},
+        embedding_provider=lambda texts: [
+            {
+                "q": [1.0, 0.0],
+                "below": [0.2, 0.9797958971132712],
+                "boundary": [0.25, 0.9682458365518543],
+                "refund policy": [0.0, 1.0],
+            }[text]
+            for text in texts
+        ],
+    )
+
+    result = index.search("q", mode="hybrid", similarity_threshold=0.25)
+
+    assert {chunk.source for chunk in result.matches} == {"boundary.md"}
+
+
+def test_hybrid_keywords_bypass_similarity_threshold():
+    index = ContextIndex.from_documents(
+        {"keyword.md": "refund policy"},
+        embedding_provider=lambda texts: [[-1.0, 0.0] if text == "refund policy" else [1.0, 0.0] for text in texts],
+    )
+
+    assert [chunk.source for chunk in index.search(
+        "refund policy", mode="hybrid", similarity_threshold=0.99
+    ).matches] == ["keyword.md"]
+
+
+def test_chinese_bigram_keyword_recall_and_shared_units():
+    from context.text_units import _units
+
+    assert _units(" 退款 政策 ") == {"退款", "款政", "政策"}
+    index = ContextIndex.from_documents(
+        {"policy.md": "七天内可以申请退款", "other.md": "物流查询方式"},
+        embedding_provider=lambda texts: [[1.0, 0.0] for _ in texts],
+    )
+
+    assert [chunk.source for chunk in index.search("申请退款", mode="hybrid").matches][0] == "policy.md"
+
+
+def test_english_keyword_units_keep_word_boundaries():
+    from context.text_units import _units
+
+    assert _units("Refund policy") == {"refund", "policy"}
+
+
 @pytest.mark.parametrize(
     "vectors", [[[1.0], [1.0, 0.0]], [[], [1.0]], [[1.0, 0.0], [0.0, 1.0, 0.0]]]
 )

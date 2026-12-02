@@ -45,6 +45,11 @@ class EmbeddingSettings:
             except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
                 self.load_error = True
 
+    def active_provider(self) -> ApiEmbedding | None:
+        with self.lock:
+            provider = self.service.context_index.embedding_provider if self.service.context_index else None
+            return provider if isinstance(provider, ApiEmbedding) else None
+
     def status(self):
         with self.lock:
             configuration = self.configuration
@@ -86,7 +91,7 @@ class EmbeddingSettings:
         with self.lock:
             provider = self._provider(self._resolve(configuration))
         try:
-            return len(provider([QUERY])[0])
+            return len(provider.embed([QUERY], text_type="query")[0])
         except (ValueError, RuntimeError):
             raise RuntimeError("Embedding 连接测试失败，请检查模型、密钥、网络和 API 额度。") from None
 

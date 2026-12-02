@@ -57,7 +57,7 @@ def create_app(
         environment_managed=service is None and bool(os.getenv("SAFE_DESK_EMBEDDING_DOCUMENTS", "").strip()),
     )
     register_embedding_settings(app, embedding_settings)
-    register_evaluation(app, EvalHub(evaluation_db))
+    register_evaluation(app, EvalHub(evaluation_db, api_provider=embedding_settings.active_provider))
     register_architecture(
         app, Path(evaluation_db).with_suffix(".architecture.sqlite3"),
         agent_service, settings, runtime=architecture_runtime,
