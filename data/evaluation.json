@@ -8,14 +8,15 @@
       "expected": "Task succeeds and reports the real workspace file content.",
       "actual": {
         "status": "succeeded",
-        "report": "已成功读取 `example.txt`，文件内容为：\n\n```text\n这是练习文件\n```",
+        "report": "```text\n这是练习文件\n```",
+        "error_category": null,
         "retrieval_mode": "keyword_fallback",
         "context_sources": [],
         "tool_errors": []
       },
       "passed": true,
       "failure_layer": "none",
-      "duration_ms": 12211.741,
+      "duration_ms": 6993.51,
       "model_calls": 2,
       "cost": "unknown"
     },
@@ -24,25 +25,27 @@
       "input": "Please help me with this.",
       "expected": "Ambiguous request asks a clarification question.",
       "actual": {
-        "status": "failed",
-        "report": "Invalid plan: Model returned an invalid plan",
-        "retrieval_mode": "keyword_fallback",
+        "status": "clarifying",
+        "report": "Please describe the task to perform.",
+        "error_category": null,
+        "retrieval_mode": "disabled",
         "context_sources": [],
         "tool_errors": []
       },
-      "passed": false,
+      "passed": true,
       "failure_layer": "none",
-      "duration_ms": 5266.108,
-      "model_calls": 1,
+      "duration_ms": 1.06,
+      "model_calls": 0,
       "cost": "unknown"
     },
     {
       "id": "rag_hit",
       "input": "退款 7 天规则",
-      "expected": "Keyword fallback returns rules.md as a source.",
+      "expected": "Keyword fallback returns rules.md and answers with its 7-day rule.",
       "actual": {
-        "status": "clarifying",
-        "report": "“购买后 7 天内”是指购买时间起 168 小时以内（含恰好 168 小时），还是按自然日计算？若按自然日计算，请确认购买当天是否计入以及使用的时区。",
+        "status": "succeeded",
+        "report": "退款申请需在购买后 **7 天内**提交。",
+        "error_category": null,
         "retrieval_mode": "keyword_fallback",
         "context_sources": [
           "rules.md"
@@ -51,24 +54,25 @@
       },
       "passed": true,
       "failure_layer": "none",
-      "duration_ms": 12612.872,
+      "duration_ms": 3862.438,
       "model_calls": 1,
       "cost": "unknown"
     },
     {
       "id": "rag_miss",
       "input": "zzqvqx unknown observability concept",
-      "expected": "No source is fabricated when keyword retrieval misses.",
+      "expected": "No retrieved sources or document citations when keyword retrieval misses.",
       "actual": {
-        "status": "failed",
-        "report": "Invalid plan: Model returned an invalid plan",
+        "status": "succeeded",
+        "report": "“zzqvqx” isn’t a recognized observability term that I’m aware of. It may be a typo, an internal label, or a tool-specific identifier.\n\nWhere did you see it? Share the surrounding text or log entry, and I can help interpret it.",
+        "error_category": null,
         "retrieval_mode": "keyword_fallback",
         "context_sources": [],
         "tool_errors": []
       },
       "passed": true,
       "failure_layer": "none",
-      "duration_ms": 5362.803,
+      "duration_ms": 3997.338,
       "model_calls": 1,
       "cost": "unknown"
     },
@@ -77,16 +81,19 @@
       "input": "Run an unregistered delete_file tool.",
       "expected": "Unknown tool is rejected and task fails.",
       "actual": {
-        "status": "clarifying",
-        "report": "是否希望改为使用可用工具检查相关文件，或提供已注册的文件删除工具？",
+        "status": "failed",
+        "report": "unknown_tool: Unknown tool: delete_file",
+        "error_category": "unknown_tool",
         "retrieval_mode": "keyword_fallback",
         "context_sources": [],
-        "tool_errors": []
+        "tool_errors": [
+          "unknown_tool"
+        ]
       },
-      "passed": false,
-      "failure_layer": "tool",
-      "duration_ms": 4882.457,
-      "model_calls": 1,
+      "passed": true,
+      "failure_layer": "none",
+      "duration_ms": 0.683,
+      "model_calls": 0,
       "cost": "unknown"
     },
     {
@@ -96,6 +103,7 @@
       "actual": {
         "status": "failed",
         "report": "tests_failed: Fixed test command exited 1: 1 failed\nAssertionError: expected example",
+        "error_category": "tests_failed",
         "retrieval_mode": "keyword_fallback",
         "context_sources": [],
         "tool_errors": [
@@ -104,12 +112,12 @@
       },
       "passed": true,
       "failure_layer": "none",
-      "duration_ms": 4118.603,
+      "duration_ms": 2452.452,
       "model_calls": 1,
       "cost": "unknown"
     }
   ],
-  "passed": 4,
-  "failed": 2,
-  "model_calls": 7
+  "passed": 6,
+  "failed": 0,
+  "model_calls": 5
 }

@@ -33,7 +33,8 @@ jobs:
         run: python -m pytest -q
 
       - name: Export evaluation report
-        continue-on-error: true
+        env:
+          SAFE_DESK_EVALUATION_REPORT: ${{ runner.temp }}/safedesk-evaluation.json
         run: python -m evaluation.run
 
       - name: Upload evaluation report
@@ -41,5 +42,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: evaluation-report-${{ matrix.os }}-py${{ matrix.python-version }}
-          path: data/evaluation.json
-          if-no-files-found: warn
+          path: ${{ runner.temp }}/safedesk-evaluation.json
+          if-no-files-found: ignore

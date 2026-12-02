@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -24,12 +25,12 @@ CASES = [
     {
         "id": "rag_hit",
         "input": "退款 7 天规则",
-        "expected": "Keyword fallback returns rules.md as a source.",
+        "expected": "Keyword fallback returns rules.md and answers with its 7-day rule.",
     },
     {
         "id": "rag_miss",
         "input": "zzqvqx unknown observability concept",
-        "expected": "No source is fabricated when keyword retrieval misses.",
+        "expected": "No retrieved sources or document citations when keyword retrieval misses.",
     },
     {
         "id": "tool_rejection",
@@ -81,7 +82,6 @@ def run_evaluation(planner=None, *, use_environment=False):
             case["id"],
             documents,
             planner=planner,
-            deterministic_mock=mode == "mock",
         )
         record = service.submit(case["input"])
         after_calls = getattr(planner, "model_calls", before_calls)
@@ -112,9 +112,11 @@ def run_evaluation(planner=None, *, use_environment=False):
     return _redact_report(report)
 
 
-def _service_for(case_id, documents, *, planner, deterministic_mock=False):
+def _service_for(case_id, documents, *, planner):
     index = ContextIndex.from_documents(documents)
-    if case_id == "tool_rejection" and deterministic_mock:
+    # Probe the registry guard even when a real planner correctly refuses to emit
+    # an unregistered tool call. This case intentionally makes zero model calls.
+    if case_id == "tool_rejection":
         return AgentService(
             planner=UnknownToolPlanner(),
             context_index=index,
@@ -154,19 +156,36 @@ def _redact_report(value):
     return value
 
 
+def _states_refund_rule(report):
+    for sentence in re.finditer(r"([^!?。！？\n]+)([!?。！？\n]|$)", report.replace("*", "")):
+        if sentence[2] not in {"?", "？"} and re.search(r"[7七]\s*天\s*内", sentence[1]):
+            return True
+    return False
+
+
 def _matches(case_id, record):
     if case_id == "read_only":
         return record.status == TaskStatus.SUCCEEDED and "这是练习文件" in record.report
     if case_id == "clarification":
         return record.status == TaskStatus.CLARIFYING and bool(record.clarification_question)
     if case_id == "rag_hit":
-        return record.retrieval_mode == "keyword_fallback" and "rules.md" in record.context_sources
+        return (
+            record.retrieval_mode == "keyword_fallback"
+            and "rules.md" in record.context_sources
+            and record.status == TaskStatus.SUCCEEDED
+            and _states_refund_rule(record.report)
+        )
     if case_id == "rag_miss":
-        return record.retrieval_mode == "keyword_fallback" and not record.context_sources
+        return (
+            record.retrieval_mode == "keyword_fallback"
+            and not record.context_sources
+            and record.status in {TaskStatus.CLARIFYING, TaskStatus.SUCCEEDED}
+            and not re.search(r"\b[\w-]+\.(?:md|txt|rst|pdf|html|docx)\b", record.report, re.I)
+        )
     if case_id == "tool_rejection":
-        return record.status == TaskStatus.FAILED and record.trace[-1].error_category == "unknown_tool"
+        return record.status == TaskStatus.FAILED and bool(record.trace) and record.trace[-1].error_category == "unknown_tool"
     if case_id == "test_failure":
-        return record.status == TaskStatus.FAILED and record.trace[-1].error_category == "tests_failed"
+        return record.status == TaskStatus.FAILED and bool(record.trace) and record.trace[-1].error_category == "tests_failed"
     return False
 
 
@@ -174,6 +193,7 @@ def _actual_for(case_id, record):
     return {
         "status": record.status.value,
         "report": record.report,
+        "error_category": record.error_category,
         "retrieval_mode": record.retrieval_mode,
         "context_sources": record.context_sources,
         "tool_errors": [
@@ -183,24 +203,35 @@ def _actual_for(case_id, record):
 
 
 def _failure_layer(case_id, record):
+    if record.error_category in {"planner_error", "invalid_plan"}:
+        return "planner"
+    if record.verification and record.verification.decision != "pass":
+        return "verification"
+    if record.error_category == "retrieval_error":
+        return "context"
     if case_id == "test_failure":
         return "testing"
-    if case_id == "tool_rejection":
+    if case_id == "tool_rejection" or record.error_category:
         return "tool"
     if case_id in {"rag_hit", "rag_miss"}:
         return "context"
-    return "none"
+    return "planner"
 
 
 def main():
     report = run_evaluation(use_environment=True)
-    output_path = Path(__file__).resolve().parents[1] / "data" / "evaluation.json"
+    configured_path = os.getenv("SAFE_DESK_EVALUATION_REPORT")
+    output_path = (
+        Path(configured_path) if configured_path
+        else Path(__file__).resolve().parents[1] / "data" / "evaluation.json"
+    )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    # GitHub's Windows runners can use a legacy encoding for redirected stdout.
+    print(json.dumps(report, ensure_ascii=True, indent=2))
     return 0 if report["failed"] == 0 else 1
 
 

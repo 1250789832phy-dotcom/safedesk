@@ -107,7 +107,7 @@ if ((Invoke-RestMethod 'http://127.0.0.1:8001/settings/model').mode -eq 'mock') 
 }
 ```
 
-验收看 `retrieval_mode=hybrid`、`retrieval_provider=api:qwen3.7-text-embedding-flash` 和 `context_sources` 首项 `refund.md`。Mock Planner 仍可能把这条查询标成 `clarifying`，检索结果已在规划之前写入任务记录。
+验收看 `retrieval_mode=hybrid`、`retrieval_provider=api:qwen3.7-text-embedding-flash` 和 `context_sources` 首项 `refund.md`。对于能从已召回来源回答的规则类查询和常见问句，Mock Planner 会返回原文片段及来源；缺少可用上下文时仍可请求澄清。
 
 ## 评测结果
 
@@ -118,8 +118,8 @@ if ((Invoke-RestMethod 'http://127.0.0.1:8001/settings/model').mode -eq 'mock') 
 |---|---|---|---|
 | `read_only` | 真实读取工作区文件并回报内容 | `none` | 通过 |
 | `clarification` | 模糊需求必须反问而非猜测 | `none` | 通过 |
-| `rag_hit` | 检索命中时来源可追溯 | `none` | 通过 |
-| `rag_miss` | 检索未命中时不得编造来源 | `none` | 通过 |
+| `rag_hit` | 命中退款文档并陈述 7 天规则 | `none` | 通过 |
+| `rag_miss` | 无召回来源，答复也不引用文档文件名 | `none` | 通过 |
 | `tool_rejection` | 未注册工具被拒绝、任务判失败 | `none` | 通过 |
 | `test_failure` | 固定测试非零退出被如实上报 | `none` | 通过 |
 
@@ -128,14 +128,20 @@ if ((Invoke-RestMethod 'http://127.0.0.1:8001/settings/model').mode -eq 'mock') 
 正确拒绝未知工具、正确上报注入的非零测试结果，均表示评测通过。
 后者使用模拟测试工具返回值，不代表在评测中启动了一次真实失败的 pytest。
 
-默认离线评测使用确定性 mock planner，完整报告见
-[`data/evaluation.json`](data/evaluation.json)。CI 和不带环境配置的本地运行不会访问外部模型。
+CI 使用确定性的离线评测，不访问外部模型。评测失败时 CLI 返回 1，
+CI 任务标红并仍会尝试上传生成的报告。
 
-本次本地真实评测使用 OpenAI 兼容 Responses API（`"mode": "openai_responses"`），
-实际报告记录了 7 次模型调用、4 / 6 个用例通过；失败用例保留真实输出，不为追求
-全绿而修改评测断言。真实运行需要在当前 shell 中配置 `SAFE_DESK_MODEL=openai`、
-`OPENAI_BASE_URL`、`OPENAI_MODEL` 和 `OPENAI_API_KEY`。密钥只从进程环境读取，
-不会写入报告、日志或仓库。
+[本次真实评测报告](data/evaluation.json)记录了 Responses API 的 5 次模型调用，
+6 个用例全部通过。澄清用例由本地输入检查处理；未知工具用例向真实工具注册表
+注入未注册调用，验证拒绝逻辑，不依赖模型主动违规。评测的检索用例使用关键词索引，
+远程 Embedding 验证请使用上面的公开样例。真实模型评测需要在当前 shell 中配置
+`SAFE_DESK_MODEL=openai`、`OPENAI_BASE_URL`、`OPENAI_MODEL` 和 `OPENAI_API_KEY`。
+密钥不会写入报告。
+
+工作台将任务历史、幂等键和已应用改动的回滚索引保存在本地
+`data/safedesk-state.sqlite3`，回滚内容仍保存在 `data/backups/`。
+重启后可查询已有任务和回滚应用过的改动；未确认的提案留在内存中。
+回滚前若文件已被修改，系统会拒绝覆盖。数据库含本地任务文本，和备份一起保留在本机。
 
 ## 快速开始
 
@@ -255,10 +261,8 @@ python -m evaluation.run
 存在失败用例时为 `1`，不是失败用例数量；具体数量见报告中的
 `passed`、`failed` 字段。运行会覆盖该文件，耗时等动态字段可能产生 Git 差异。
 
-当前 CI 的 `Export evaluation report` 步骤设置了 `continue-on-error: true`，
-用于尽力导出报告；即使该步骤失败，工作流仍可能为绿色。
-因此，CI 绿色不能单独证明导出的评测报告通过，应同时检查步骤结果和报告。
-若需把此命令作为强制门禁，调用方必须让非零退出码阻断后续流程。
+CI 将评测报告写到运行器的临时目录。评测返回非零退出码时，该组检查失败；
+若本次评测已生成报告，CI 会上传该报告供排查。
 
 ## 已知限制与设计取舍
 
