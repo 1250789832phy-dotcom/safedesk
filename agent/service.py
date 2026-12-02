@@ -1,6 +1,8 @@
 from uuid import uuid4
 import time
 import json
+import re
+from pathlib import Path
 
 from pydantic import ValidationError
 
@@ -15,6 +17,7 @@ from agent.planner import (
     UnavailablePlanner,
 )
 from agent.state import transition
+from agent.state_store import StateStore
 from agent.tools import ToolError, ToolRegistry
 from agent.verifier import RuleVerifier, Verdict, Verifier, verifier_from_environment
 from context.embedding_config import remote_index_from_environment
@@ -35,6 +38,7 @@ class AgentService:
         retrieval_mode: str = "embedding",
         rerank_context: bool = True,
         verifier: Verifier | None = None,
+        state_db: Path | None = None,
     ):
         if max_steps < 1 or max_duration_seconds <= 0 or context_token_budget < 0:
             raise ValueError("Agent budgets must be positive")
@@ -57,14 +61,15 @@ class AgentService:
         self.context_token_budget = context_token_budget
         self.retrieval_mode = retrieval_mode
         self.rerank_context = rerank_context
-        self.change_manager = ChangeManager()
+        self.state_store = StateStore(state_db) if state_db is not None else None
+        self.change_manager = ChangeManager(store=self.state_store)
         self.records: dict[str, TaskRecord] = {}
         self.idempotency: dict[str, str] = {}
         self.repair_sessions: dict[str, dict[str, object]] = {}
-        self.tools.task_provider = lambda: list(self.records.values())
+        self.tools.task_provider = self.list
 
     @classmethod
-    def from_environment(cls):
+    def from_environment(cls, *, state_db: Path | None = None):
         import os
 
         from agent.tools import PROJECT_ROOT
@@ -81,7 +86,8 @@ class AgentService:
             except ValueError as error:
                 planner = UnavailablePlanner(str(error))
         return cls(
-            planner=planner, context_index=context_index, retrieval_mode=retrieval_mode, verifier=verifier,
+            planner=planner, context_index=context_index, retrieval_mode=retrieval_mode,
+            verifier=verifier, state_db=state_db,
         )
 
     def submit(
@@ -90,9 +96,22 @@ class AgentService:
         idempotency_key: str | None = None,
         output_preference: OutputPreference = OutputPreference.BOTH,
     ) -> TaskRecord:
-        if idempotency_key and idempotency_key in self.idempotency:
+        if self.state_store is not None:
+            previous = self.state_store.find_task(idempotency_key) if idempotency_key else None
+            if previous is not None:
+                return previous
+        elif idempotency_key and idempotency_key in self.idempotency:
             return self.records[self.idempotency[idempotency_key]].model_copy(deep=True)
 
+        record = self._run_task(request, output_preference)
+        if self.state_store is not None:
+            self.state_store.save_task(record, idempotency_key)
+            self.records.pop(record.task_id, None)
+        elif idempotency_key:
+            self.idempotency[idempotency_key] = record.task_id
+        return record
+
+    def _run_task(self, request: str, output_preference: OutputPreference) -> TaskRecord:
         self.tools.reset_calls()
         started_at = self.clock()
         record = TaskRecord(
@@ -102,16 +121,17 @@ class AgentService:
             output_preference=output_preference,
         )
         self.records[record.task_id] = record
-        if idempotency_key:
-            self.idempotency[idempotency_key] = record.task_id
-
-        if not request.strip():
+        bare_request = " ".join(request.casefold().split()).rstrip(".!?。！？")
+        if not bare_request or re.fullmatch(
+            r"(?:please )?(?:help me(?: with (?:this|it))?|can you help me)", bare_request
+        ):
             record.status = transition(record.status, TaskStatus.CLARIFYING)
             record.clarification_question = "Please describe the task to perform."
             record.report = record.clarification_question
             return record.model_copy(deep=True)
 
         plan_request = request
+        selected_chunks = []
         if self.context_index is not None:
             if self.retrieval_mode != "keyword":
                 record.retrieval_provider = getattr(
@@ -129,6 +149,7 @@ class AgentService:
                 dict.fromkeys(chunk.source for chunk in selection.included)
             )
             record.context_truncated = selection.truncated
+            selected_chunks = selection.included
             if selection.included:
                 context_text = "\n\n".join(
                     f"Source: {chunk.source}:{chunk.start_line}\n{chunk.text}"
@@ -142,7 +163,8 @@ class AgentService:
         try:
             if getattr(self.planner, "supports_function_calling", False):
                 return self._submit_native(record, plan_request, started_at)
-            plan = Plan.model_validate(self.planner.plan(plan_request))
+            planner_input = request if isinstance(self.planner, MockPlanner) else plan_request
+            plan = Plan.model_validate(self.planner.plan(planner_input))
         except (ValidationError, ValueError, TypeError) as error:
             return self._fail(record, f"Invalid plan: {error}", "invalid_plan")
         except Exception as error:
@@ -151,6 +173,16 @@ class AgentService:
         record.plan = plan
         if self._timed_out(started_at):
             return self._block(record, "Blocked: total time budget exceeded.")
+        if plan.clarification_question and isinstance(self.planner, MockPlanner):
+            candidate = self.planner.answer_from_context(request, selected_chunks)
+            if candidate:
+                record.plan = Plan(
+                    summary="Answer from retrieved context",
+                    acceptance_criteria=["Quote and cite the matching sources"],
+                )
+                record.status = transition(record.status, TaskStatus.PLANNED)
+                record.status = transition(record.status, TaskStatus.RUNNING)
+                return self._verify(record, candidate, started_at)
         if plan.clarification_question:
             record.status = transition(record.status, TaskStatus.CLARIFYING)
             record.clarification_question = plan.clarification_question
@@ -329,10 +361,15 @@ class AgentService:
 
     def get(self, task_id: str) -> TaskRecord | None:
         record = self.records.get(task_id)
-        return record.model_copy(deep=True) if record else None
+        if record is not None:
+            return record.model_copy(deep=True)
+        return self.state_store.get_task(task_id) if self.state_store is not None else None
 
     def list(self) -> list[TaskRecord]:
-        return [item.model_copy(deep=True) for item in self.records.values()]
+        persisted = self.state_store.list_tasks() if self.state_store is not None else []
+        active = [item.model_copy(deep=True) for item in self.records.copy().values()]
+        saved_ids = {record.task_id for record in persisted}
+        return persisted + [record for record in active if record.task_id not in saved_ids]
 
     def _fail(self, record: TaskRecord, report: str, category: str) -> TaskRecord:
         if record.status in {
@@ -343,6 +380,7 @@ class AgentService:
         }:
             record.status = transition(record.status, TaskStatus.FAILED)
         record.report = report
+        record.error_category = category
         if record.trace and record.trace[-1].error_category is None:
             record.trace[-1] = record.trace[-1].model_copy(
                 update={"ok": False, "error_category": category}

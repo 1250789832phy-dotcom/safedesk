@@ -28,3 +28,35 @@ def test_evaluation_does_not_claim_mock_results_are_real_model_calls():
     assert report["mode"] == "mock"
     assert all(case["model_calls"] == 0 for case in report["cases"])
     assert all(case["passed"] for case in report["cases"])
+
+
+def test_eval_checks_grounded_answer_and_exercises_unknown_tool_in_all_modes():
+    from agent.planner import MockPlanner
+
+    report = run_evaluation(planner=MockPlanner())
+    cases = {case["id"]: case for case in report["cases"]}
+    assert cases["rag_hit"]["actual"]["status"] == "succeeded"
+    assert "7 天内" in cases["rag_hit"]["actual"]["report"]
+    assert cases["tool_rejection"]["actual"]["tool_errors"] == ["unknown_tool"]
+    assert report["passed"] == 6
+
+
+def test_failed_planning_is_attributed_even_without_a_tool_call():
+    class BrokenPlanner:
+        def plan(self, request):
+            raise RuntimeError("upstream unavailable")
+
+    case = run_evaluation(planner=BrokenPlanner())["cases"][0]
+    assert not case["passed"]
+    assert case["failure_layer"] == "planner"
+
+
+def test_eval_cli_keeps_report_on_exit_one(monkeypatch, tmp_path):
+    import json
+    from evaluation import run
+
+    bad_report = {"passed": 5, "failed": 1, "cases": []}
+    monkeypatch.setattr(run, "__file__", str(tmp_path / "evaluation" / "run.py"))
+    monkeypatch.setattr(run, "run_evaluation", lambda *, use_environment: bad_report)
+    assert run.main() == 1
+    assert json.loads((tmp_path / "data" / "evaluation.json").read_text()) == bad_report

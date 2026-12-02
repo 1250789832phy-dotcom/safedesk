@@ -213,3 +213,29 @@ def test_native_function_call_respects_service_step_limit():
     assert record.status == "blocked"
     assert len(record.trace) == 1
     assert "step limit" in record.report.lower()
+
+
+def test_responses_strips_sdk_only_fields_from_replayed_function_call():
+    from openai.types.responses import ResponseFunctionToolCall
+    from agent.planner import OpenAIResponsesPlanner
+
+    call = ResponseFunctionToolCall(
+        type="function_call", call_id="call-1", name="read_file",
+        arguments='{"path":"example.txt"}', async_=False,
+    )
+    planner = OpenAIResponsesPlanner(FakeResponsesClient([FakeResponse([call])]), "test")
+    output = planner.respond_with_tools("Read example.txt", [])["output_items"][0]
+    assert output == {
+        "type": "function_call", "call_id": "call-1", "name": "read_file",
+        "arguments": '{"path":"example.txt"}',
+    }
+
+
+def test_generic_help_clarifies_without_sending_a_native_tool_request():
+    from agent.service import AgentService
+
+    planner = NativeFakePlanner([])
+    record = AgentService(planner=planner).submit("Please help me with this.")
+    assert record.status == "clarifying"
+    assert record.clarification_question
+    assert not planner.inputs

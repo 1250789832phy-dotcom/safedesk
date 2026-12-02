@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -24,7 +25,7 @@ CASES = [
     {
         "id": "rag_hit",
         "input": "退款 7 天规则",
-        "expected": "Keyword fallback returns rules.md as a source.",
+        "expected": "Keyword fallback returns rules.md and answers with its 7-day rule.",
     },
     {
         "id": "rag_miss",
@@ -81,7 +82,6 @@ def run_evaluation(planner=None, *, use_environment=False):
             case["id"],
             documents,
             planner=planner,
-            deterministic_mock=mode == "mock",
         )
         record = service.submit(case["input"])
         after_calls = getattr(planner, "model_calls", before_calls)
@@ -112,9 +112,11 @@ def run_evaluation(planner=None, *, use_environment=False):
     return _redact_report(report)
 
 
-def _service_for(case_id, documents, *, planner, deterministic_mock=False):
+def _service_for(case_id, documents, *, planner):
     index = ContextIndex.from_documents(documents)
-    if case_id == "tool_rejection" and deterministic_mock:
+    # Probe the registry guard even when a real planner correctly refuses to emit
+    # an unregistered tool call. This case intentionally makes zero model calls.
+    if case_id == "tool_rejection":
         return AgentService(
             planner=UnknownToolPlanner(),
             context_index=index,
@@ -160,13 +162,22 @@ def _matches(case_id, record):
     if case_id == "clarification":
         return record.status == TaskStatus.CLARIFYING and bool(record.clarification_question)
     if case_id == "rag_hit":
-        return record.retrieval_mode == "keyword_fallback" and "rules.md" in record.context_sources
+        return (
+            record.retrieval_mode == "keyword_fallback"
+            and "rules.md" in record.context_sources
+            and record.status == TaskStatus.SUCCEEDED
+            and bool(re.search(r"7\s*天\s*内", record.report.replace("*", "")))
+        )
     if case_id == "rag_miss":
-        return record.retrieval_mode == "keyword_fallback" and not record.context_sources
+        return (
+            record.retrieval_mode == "keyword_fallback"
+            and not record.context_sources
+            and record.status != TaskStatus.FAILED
+        )
     if case_id == "tool_rejection":
-        return record.status == TaskStatus.FAILED and record.trace[-1].error_category == "unknown_tool"
+        return record.status == TaskStatus.FAILED and bool(record.trace) and record.trace[-1].error_category == "unknown_tool"
     if case_id == "test_failure":
-        return record.status == TaskStatus.FAILED and record.trace[-1].error_category == "tests_failed"
+        return record.status == TaskStatus.FAILED and bool(record.trace) and record.trace[-1].error_category == "tests_failed"
     return False
 
 
@@ -174,6 +185,7 @@ def _actual_for(case_id, record):
     return {
         "status": record.status.value,
         "report": record.report,
+        "error_category": record.error_category,
         "retrieval_mode": record.retrieval_mode,
         "context_sources": record.context_sources,
         "tool_errors": [
@@ -183,13 +195,19 @@ def _actual_for(case_id, record):
 
 
 def _failure_layer(case_id, record):
+    if record.error_category in {"planner_error", "invalid_plan"}:
+        return "planner"
+    if record.verification and record.verification.decision != "pass":
+        return "verification"
+    if record.error_category == "retrieval_error":
+        return "context"
     if case_id == "test_failure":
         return "testing"
-    if case_id == "tool_rejection":
+    if case_id == "tool_rejection" or record.error_category:
         return "tool"
     if case_id in {"rag_hit", "rag_miss"}:
         return "context"
-    return "none"
+    return "planner"
 
 
 def main():

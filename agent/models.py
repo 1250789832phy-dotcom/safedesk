@@ -78,6 +78,7 @@ class TaskRecord(BaseModel):
     plan: Plan | None = None
     trace: list[ToolResult] = Field(default_factory=list)
     report: str = ""
+    error_category: str | None = None
     candidate_report: str | None = None
     verification: VerificationResult | None = None
     clarification_question: str | None = None

@@ -52,6 +52,19 @@ class MockPlanner:
             clarification_question="What specific file or behavior should I inspect?",
         )
 
+    def answer_from_context(self, request, chunks):
+        query = request.strip().rstrip("。?？")
+        if not chunks or not (
+            query.endswith(("规则", "政策", "条款", "是什么"))
+            or query.startswith(("怎么", "如何", "什么是"))
+            or query.casefold().startswith(("how ", "what ", "when ", "where ", "why ", "which "))
+        ):
+            return None
+        return "\n\n".join(
+            f"{chunk.text}\n[Source: {chunk.source}:{chunk.start_line}]"
+            for chunk in chunks
+        )
+
     def finalize(
         self, request: str, plan: Plan, observations: list[ToolResult]
     ) -> str:
@@ -154,7 +167,12 @@ class OpenAIResponsesPlanner:
         if isinstance(item, dict):
             return dict(item)
         if hasattr(item, "model_dump"):
-            return item.model_dump(mode="json")
+            payload = item.model_dump(mode="json", by_alias=True, exclude_none=True)
+            if payload.get("type") == "function_call":
+                # Responses accepts core replay fields; SDKs can expose extra metadata.
+                fields = ("type", "id", "call_id", "name", "arguments", "status")
+                return {key: payload[key] for key in fields if key in payload}
+            return payload
         keys = (
             "id",
             "type",

@@ -62,7 +62,7 @@ class ToolRegistry:
                     ),
                     ToolSpec(
                         "list_tasks",
-                        "List in-memory task summaries",
+                        "List local task summaries",
                         NoArguments,
                         self._list_tasks,
                     ),

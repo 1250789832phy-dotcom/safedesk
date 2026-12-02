@@ -13,7 +13,7 @@ from agent.embedding_settings import EmbeddingSettings
 from agent.models import RepairSuggestion, TaskRequest, ToolResult
 from agent.service import AgentService
 from agent.settings import ModelSettings, SETTINGS_PATH
-from agent.tools import ToolError
+from agent.tools import PROJECT_ROOT, ToolError
 from apps.api.architecture import register_architecture
 from apps.api.embedding_settings import register_embedding_settings
 from apps.api.eval_hub import register_evaluation
@@ -40,8 +40,9 @@ def create_app(
     evaluation_db: Path | str = DEFAULT_DB,
     architecture_runtime: ArchitectureRuntime | None = None,
     architecture_configuration_provider=None, architecture_model_client_factory=None,
+    state_db: Path = PROJECT_ROOT / "data" / "safedesk-state.sqlite3",
 ) -> FastAPI:
-    agent_service = service or AgentService.from_environment()
+    agent_service = service or AgentService.from_environment(state_db=state_db)
     app = FastAPI(title="SafeDesk Agent")
     settings = ModelSettings(
         agent_service,
