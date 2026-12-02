@@ -1,6 +1,7 @@
 from enum import StrEnum
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
 class TaskStatus(StrEnum):
@@ -60,6 +61,15 @@ class ToolResult(BaseModel):
     error_category: str | None = None
 
 
+VerificationReason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class VerificationResult(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    decision: Literal["pass", "fail", "insufficient_evidence", "error", "timeout"]
+    reason: VerificationReason
+
+
 class TaskRecord(BaseModel):
     task_id: str
     request: str
@@ -68,7 +78,10 @@ class TaskRecord(BaseModel):
     plan: Plan | None = None
     trace: list[ToolResult] = Field(default_factory=list)
     report: str = ""
+    candidate_report: str | None = None
+    verification: VerificationResult | None = None
     clarification_question: str | None = None
     retrieval_mode: str = "disabled"
+    retrieval_provider: str | None = None
     context_sources: list[str] = Field(default_factory=list)
     context_truncated: bool = False

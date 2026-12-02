@@ -67,9 +67,9 @@
     }
     #notice { min-height: 20px; color: var(--orange); font-size: 13px; }
     .configuration { border-bottom: 1px solid var(--line); background: #fff; }
-    #model-settings { max-width: 1240px; margin: 0 auto; padding: 14px 22px; }
-    #model-settings summary { cursor: pointer; font-weight: 600; }
-    #model-mode { margin-left: 14px; font-weight: 400; overflow-wrap: anywhere; }
+    #model-settings, #embedding-settings, #retrieval-eval { max-width: 1240px; margin: 0 auto; padding: 14px 22px; }
+    #model-settings summary, #embedding-settings summary, #retrieval-eval summary { cursor: pointer; font-weight: 600; }
+    #model-mode, #embedding-mode { margin-left: 14px; font-weight: 400; overflow-wrap: anywhere; }
     .model-fields {
       display: grid; grid-template-columns: minmax(180px, 2fr) repeat(3, minmax(140px, 1fr));
       gap: 14px; align-items: start;
@@ -78,7 +78,7 @@
     .key-toggle { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
     #model-list-notice { margin: 6px 0 0; overflow-wrap: anywhere; }
     .model-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-    #model-notice { min-height: 20px; margin: 10px 0 0; font-size: 13px; color: var(--teal); overflow-wrap: anywhere; }
+    #model-notice, #embedding-notice, #eval-notice { min-height: 20px; margin: 10px 0 0; font-size: 13px; color: var(--teal); overflow-wrap: anywhere; }
     #model-notice.error { color: #963e22; }
     @media (max-width: 960px) {
       .model-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -92,7 +92,7 @@
     }
     @media (max-width: 480px) {
       .model-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
-      #model-settings { padding: 14px 20px; }
+      #model-settings, #embedding-settings, #retrieval-eval { padding: 14px 20px; }
       .model-actions > button { flex: 1 1 42%; }
     }
   </style>
@@ -141,6 +141,79 @@
         </div>
       </form>
       <p id="model-notice" role="status" aria-live="polite"></p>
+    </details>
+    <details id="embedding-settings">
+      <summary>语义检索设置<span class="meta" id="embedding-mode">正在读取配置...</span></summary>
+      <form id="embedding-form" autocomplete="off">
+        <div class="model-fields">
+          <div>
+            <label for="embedding-url">Embedding API 地址（Base URL）</label>
+            <input id="embedding-url" type="url" required maxlength="2000"
+                   value="https://cn-beijing.maas.qianwenaiapi.com/api/v1" spellcheck="false">
+          </div>
+          <div>
+            <label for="embedding-model">Embedding 模型</label>
+            <input id="embedding-model" required maxlength="200"
+                   value="qwen3.7-text-embedding-flash" spellcheck="false">
+          </div>
+          <div>
+            <label for="embedding-protocol">接口协议</label>
+            <select id="embedding-protocol">
+              <option value="dashscope">DashScope</option>
+              <option value="openai">OpenAI 兼容</option>
+            </select>
+          </div>
+          <div>
+            <label for="embedding-key">Embedding API Key</label>
+            <input id="embedding-key" type="password" maxlength="4096"
+                   autocomplete="off" placeholder="填写专用密钥" spellcheck="false">
+          </div>
+        </div>
+        <p class="meta">测试发送一条公开样例。保存会为三条公开文档建索引；启用后，任务中的完整查询也会发给所选服务，包括模拟规划模式。请用公开问题试跑。</p>
+        <div class="model-actions">
+          <button class="secondary" id="test-embedding" type="button">测试连接</button>
+          <button class="primary" id="save-embedding" type="submit">保存并启用公开样例</button>
+          <button class="danger" id="forget-embedding" type="button" hidden>恢复本地检索并清除密钥</button>
+        </div>
+      </form>
+      <p id="embedding-notice" role="status" aria-live="polite"></p>
+    </details>
+    <details id="retrieval-eval">
+      <summary>检索评测</summary>
+      <form id="eval-form">
+        <div class="model-fields">
+          <div>
+            <label for="eval-dataset">数据集版本</label>
+            <select id="eval-dataset" required><option value="">请选择数据集</option></select>
+          </div>
+          <div>
+            <label for="eval-mode">检索方式</label>
+            <select id="eval-mode">
+              <option value="hybrid">混合检索</option>
+              <option value="embedding">向量检索</option>
+              <option value="keyword">关键词检索</option>
+            </select>
+          </div>
+          <div>
+            <label for="eval-provider">Embedding Provider</label>
+            <select id="eval-provider">
+              <option value="local_hash">本地哈希向量</option>
+              <option value="api" disabled>API Embedding（未配置）</option>
+            </select>
+          </div>
+          <div>
+            <label class="key-toggle" for="eval-rerank"><input id="eval-rerank" type="checkbox" checked>开启重排</label>
+          </div>
+        </div>
+        <p id="eval-api-note" class="meta" hidden>API 评测会向当前 Embedding 服务发送数据集文本和查询，请使用可外发的语料。</p>
+        <div class="model-actions">
+          <button class="primary" id="eval-run" type="submit">运行评测</button>
+          <button class="secondary" id="eval-refresh" type="button">刷新数据集和 Provider</button>
+          <a href="/docs">通过 API 导入数据集</a>
+        </div>
+      </form>
+      <p id="eval-notice" role="status" aria-live="polite"></p>
+      <p id="eval-result" class="meta" hidden><a id="eval-report">查看完整报告</a></p>
     </details>
   </div>
   <main>
@@ -222,9 +295,11 @@
         : (task.clarification_question || "暂无执行计划。");
       $("trace").textContent = JSON.stringify({
         retrieval_mode: task.retrieval_mode,
+        retrieval_provider: task.retrieval_provider,
         context_sources: task.context_sources,
         context_truncated: task.context_truncated,
-        tools: task.trace
+        tools: task.trace,
+        verification: task.verification || null
       }, null, 2);
       $("report").textContent = task.report || "暂无任务报告。";
       renderTaskList();
@@ -405,10 +480,10 @@
       }
     }
 
-    async function settingsRequest(method, suffix = "", payload) {
+    async function settingsRequest(method, suffix = "", payload, scope = "model") {
       let response;
       try {
-        response = await fetch(`/settings/model${suffix}`, {
+        response = await fetch(`/settings/${scope}${suffix}`, {
           method,
           headers: {"Content-Type": "application/json", "X-SafeDesk-Settings": "1"},
           ...(payload ? {body: JSON.stringify(payload)} : {})
@@ -426,6 +501,156 @@
       }
       return response.json();
     }
+
+    function embeddingNotice(message) {
+      $("embedding-notice").textContent = message;
+    }
+
+    function renderEmbeddingSettings(configuration) {
+      const source = configuration.source;
+      $("embedding-mode").textContent = {
+        saved: "· API 混合检索", environment: "· 环境变量配置", local: "· 本地检索"
+      }[source] || "";
+      $("embedding-form").hidden = source === "environment";
+      $("forget-embedding").hidden = source !== "saved" && !configuration.load_error;
+      $("embedding-key").placeholder = "填写专用密钥";
+      if (configuration.has_api_key && source !== "environment") {
+        $("embedding-url").value = configuration.base_url;
+        $("embedding-model").value = configuration.model;
+        $("embedding-protocol").value = configuration.protocol;
+        $("embedding-key").placeholder = "已保存；保持地址和协议时可留空";
+      }
+      if ($("retrieval-eval").open) refreshEvalProviders().catch(error => evalNotice(error.message));
+      if (source === "environment") {
+        embeddingNotice("当前由环境变量配置。移除启动配置后可从这里修改。");
+      } else if (configuration.load_error) {
+        embeddingNotice("未能恢复已存的 API 检索，当前使用本地检索。请检查网络或重新配置。");
+      }
+    }
+
+    let embeddingBusy = false;
+    async function runEmbeddingAction(save, forget = false) {
+      if (embeddingBusy || (!forget && !$("embedding-form").reportValidity())) return;
+      embeddingBusy = true;
+      const controls = $("embedding-form").querySelectorAll("input, select, button");
+      controls.forEach(control => control.disabled = true);
+      embeddingNotice(forget ? "正在恢复本地检索…" : save ? "正在为公开文档建索引…" : "正在测试连接…");
+      const payload = {
+        base_url: $("embedding-url").value,
+        model: $("embedding-model").value,
+        protocol: $("embedding-protocol").value,
+        api_key: $("embedding-key").value
+      };
+      try {
+        if (forget) {
+          const result = await settingsRequest("DELETE", "", undefined, "embedding");
+          $("embedding-key").value = "";
+          renderEmbeddingSettings(result);
+          embeddingNotice("已恢复本地检索，已存密钥已清除。");
+        } else if (save) {
+          const result = await settingsRequest("PUT", "", payload, "embedding");
+          $("embedding-key").value = "";
+          renderEmbeddingSettings(result);
+          embeddingNotice("已启用。可以用公开问题 How can I get my money back? 验证检索。");
+        } else {
+          const result = await settingsRequest("POST", "/test", payload, "embedding");
+          embeddingNotice(`连接成功：${result.dimensions} 维。点击保存并启用后，任务才会使用 API 检索。`);
+        }
+      } catch (error) {
+        embeddingNotice(error.message);
+      } finally {
+        embeddingBusy = false;
+        controls.forEach(control => control.disabled = false);
+      }
+    }
+
+    $("test-embedding").addEventListener("click", () => runEmbeddingAction(false));
+    $("forget-embedding").addEventListener("click", () => runEmbeddingAction(false, true));
+    $("embedding-form").addEventListener("submit", event => {
+      event.preventDefault();
+      runEmbeddingAction(true);
+    });
+    settingsRequest("GET", "", undefined, "embedding").then(renderEmbeddingSettings)
+      .catch(error => embeddingNotice(error.message));
+
+
+    async function evalRequest(path, payload) {
+      const response = await fetch(`/eval/${path}`, payload === undefined ? undefined : {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        throw new Error(typeof body.detail === "string" ? body.detail : `评测请求失败（HTTP ${response.status}）`);
+      }
+      return body;
+    }
+
+    function evalNotice(message) {
+      $("eval-notice").textContent = message;
+    }
+
+    function syncEvalProvider() {
+      const keyword = $("eval-mode").value === "keyword";
+      $("eval-provider").disabled = keyword;
+      $("eval-api-note").hidden = keyword || $("eval-provider").value !== "api";
+    }
+
+    async function refreshEvalProviders() {
+      const providers = await evalRequest("providers");
+      const api = providers.find(provider => provider.id === "api");
+      const option = $("eval-provider").querySelector('option[value="api"]');
+      option.disabled = !api.available;
+      option.textContent = api.available ? api.name : "API Embedding（未配置）";
+      if (!api.available && $("eval-provider").value === "api") $("eval-provider").value = "local_hash";
+      syncEvalProvider();
+    }
+
+    async function refreshEval() {
+      try {
+        const [datasets] = await Promise.all([evalRequest("datasets"), refreshEvalProviders()]);
+        const select = $("eval-dataset");
+        const previous = select.value;
+        select.replaceChildren(new Option("请选择数据集", ""));
+        for (const dataset of datasets) {
+          select.add(new Option(`${dataset.name} · v${dataset.version}`, JSON.stringify([dataset.name, dataset.version])));
+        }
+        if (Array.from(select.options).some(option => option.value === previous)) select.value = previous;
+        evalNotice(datasets.length ? "" : "暂无数据集。请先通过 POST /eval/datasets 导入。");
+      } catch (error) {
+        evalNotice(error.message);
+      }
+    }
+
+    $("retrieval-eval").addEventListener("toggle", () => {
+      if ($("retrieval-eval").open) refreshEval();
+    });
+    $("eval-refresh").addEventListener("click", refreshEval);
+    $("eval-mode").addEventListener("change", syncEvalProvider);
+    $("eval-provider").addEventListener("change", syncEvalProvider);
+    $("eval-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const button = $("eval-run");
+      if (button.disabled || !$("eval-dataset").value) return;
+      const [dataset, version] = JSON.parse($("eval-dataset").value);
+      const mode = $("eval-mode").value;
+      button.disabled = true;
+      $("eval-result").hidden = true;
+      evalNotice("正在运行评测…");
+      try {
+        const report = await evalRequest("runs", {
+          dataset, version, mode, rerank: $("eval-rerank").checked,
+          provider: mode === "keyword" ? "local_hash" : $("eval-provider").value
+        });
+        const {cases, pass_rate} = report.metrics;
+        evalNotice(`${report.embedding?.name || "关键词检索"}：${cases} 个用例，通过率 ${(100 * pass_rate).toFixed(1)}%`);
+        $("eval-report").href = `/eval/runs/${encodeURIComponent(report.id)}`;
+        $("eval-result").hidden = false;
+      } catch (error) {
+        evalNotice(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    });
 
     async function runSettingsAction(action) {
       if (settingsBusy) return;

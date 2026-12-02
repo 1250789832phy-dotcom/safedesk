@@ -24,7 +24,9 @@ class ContextPlanner:
 def _refund_index():
     documents = {f"other-{n}.md": "refund general policy" for n in range(5)}
     documents["policy.md"] = "Refund   POLICY"
-    return ContextIndex.from_documents(documents, embedding_provider=lambda _: [1.0])
+    return ContextIndex.from_documents(
+        documents, embedding_provider=lambda texts: [[1.0] for _ in texts]
+    )
 
 
 def test_default_service_promotes_sixth_candidate_before_context_budget():
@@ -72,7 +74,9 @@ def test_reranking_can_be_disabled():
 def test_reranking_does_not_add_documents_outside_the_candidate_pool():
     documents = {f"other-{n}.md": "refund general policy" for n in range(20)}
     documents["policy.md"] = "refund policy"
-    index = ContextIndex.from_documents(documents, embedding_provider=lambda _: [1.0])
+    index = ContextIndex.from_documents(
+        documents, embedding_provider=lambda texts: [[1.0] for _ in texts]
+    )
 
     record = AgentService(planner=ContextPlanner(), context_index=index).submit(
         "refund policy"
@@ -115,3 +119,16 @@ def test_reranker_prefers_more_query_words_when_literal_phrase_is_absent():
     ranked = rerank_chunks("refund policy", index.chunks)
 
     assert [chunk.source for chunk in ranked] == ["both.md", "one.md", "tie.md"]
+
+
+def test_reranker_uses_chinese_bigrams_for_coverage():
+    index = ContextIndex.from_documents(
+        {
+            "shipping.md": "物流查询快递轨迹更新",
+            "refund.md": "商品七天内可以退款",
+        }
+    )
+
+    ranked = rerank_chunks("物流轨迹", index.chunks)
+
+    assert ranked[0].source == "shipping.md"

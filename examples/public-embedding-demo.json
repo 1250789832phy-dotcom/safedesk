@@ -1,0 +1,199 @@
+{
+  "name": "public-embedding-demo",
+  "documents": {
+    "network.md": "Restart the router to restore Wi-Fi connectivity.",
+    "refund.md": "Refunds are available within seven days of purchase.",
+    "shipping.md": "Standard delivery takes three business days.",
+    "invoice.md": "# 电子发票\n订单完成后，可在订单详情选择开具电子发票。企业抬头需要填写纳税人识别号，发票开好后可下载 PDF。",
+    "password-reset.md": "# 忘记密码\n在登录页点击忘记密码，使用绑定手机号接收短信验证码。验证通过后可设置新密码，原有登录会话会退出。",
+    "two-factor.md": "# 两步验证\n登录后打开账号安全，选择开启两步验证，先绑定身份验证器，再保存备用恢复码。更换手机后可以使用未使用的备用恢复码进行二次验证。",
+    "return-shipping.md": "# 退货运费\n因尺码不合等个人原因退货，由买家承担寄回运费；确认是商品质量问题的退货，由商家承担寄回运费。请保留寄件凭证。",
+    "size-exchange.md": "# 更换尺码\n签收后七天内，商品未穿用且吊牌完好，可在订单售后申请换同款其他尺码。若目标尺码缺货，可选择等补货或取消换货申请。",
+    "warranty.md": "# 产品保修\n示例品牌的电热水壶自签收起保修一年。正常使用中发生的加热故障可申请检测维修；跌落和进水造成的损坏不在保修范围。",
+    "delivery-address.md": "# 修改收货地址\n订单尚未交给快递前，可在订单详情编辑收货地址。交给快递之后，平台不再提供直接修改入口，需要联系承运方确认能否改派。",
+    "pickup-code.md": "# 驿站取件码\n快递到达驿站后，物流详情会显示取件码。短信删除后仍可从物流详情查找；若页面未显示，可联系驿站核实收件手机号。",
+    "damaged-parcel.md": "# 到货破损\n签收时发现包裹或商品破损，请拍摄外包装、面单和损坏位置，并在订单售后选择到货破损，提交照片等待核实。",
+    "duplicate-payment.md": "# 重复扣款\n同一个订单显示支付两次时，请先核对支付平台的交易流水号。若两笔均为成功，提交订单号和两个流水号，由客服核对并处理重复扣款。",
+    "privacy-data.md": "# 下载个人数据\n登录后进入隐私中心，选择申请个人资料副本，完成身份校验后可下载账号资料和订单记录的副本。副本下载入口保留七天。",
+    "subscription-renewal.md": "# 关闭自动续费\n在会员设置中进入续费管理并关闭下期自动续费。关闭后已支付的本期权益可用到到期日，下期不会自动扣费。",
+    "cancel-order.md": "# 取消未发货订单\n订单付款后若仓库尚未开始打包，可在订单详情取消。开始打包后取消入口会关闭，已发出的商品按签收后的退货流程申请。",
+    "delivery-tracking.md": "# 物流轨迹未更新\n快递揽收后可从订单物流页查看轨迹。如果已揽收且超过四十八小时没有任何新记录，可以通过物流页联系承运方查询在途情况。"
+  },
+  "cases": [
+    {
+      "id": "refund",
+      "query": "How can I get my money back?",
+      "expected_source": "refund.md"
+    },
+    {
+      "id": "shipping",
+      "query": "When will my package arrive?",
+      "expected_source": "shipping.md"
+    },
+    {
+      "id": "network",
+      "query": "What should I do if my internet stops working?",
+      "expected_source": "network.md"
+    },
+    {
+      "id": "invoice-1",
+      "query": "公司报销要开电子发票，企业抬头需要提供什么？",
+      "expected_source": "invoice.md"
+    },
+    {
+      "id": "invoice-2",
+      "query": "财务让我补一张带单位税号的报销凭证，从哪儿下载？",
+      "expected_source": "invoice.md"
+    },
+    {
+      "id": "password-reset-1",
+      "query": "忘记密码后能用绑定手机号重置吗？",
+      "expected_source": "password-reset.md"
+    },
+    {
+      "id": "password-reset-2",
+      "query": "口令记不起来了，手上只有之前绑定的手机，怎么恢复登录？",
+      "expected_source": "password-reset.md"
+    },
+    {
+      "id": "two-factor-1",
+      "query": "怎样开启两步验证，备用恢复码有什么用？",
+      "expected_source": "two-factor.md"
+    },
+    {
+      "id": "two-factor-2",
+      "query": "换手机以后以前那个动态口令没了，紧急登录可以用什么顶上？",
+      "expected_source": "two-factor.md"
+    },
+    {
+      "id": "return-shipping-1",
+      "query": "尺码不合要退货，寄回的运费谁付？",
+      "expected_source": "return-shipping.md"
+    },
+    {
+      "id": "return-shipping-2",
+      "query": "衣服本身有做工缺陷，我把它寄回去还得自己掏邮费吗？",
+      "expected_source": "return-shipping.md"
+    },
+    {
+      "id": "size-exchange-1",
+      "query": "吊牌还在，签收后几天可以申请更换尺码？",
+      "expected_source": "size-exchange.md"
+    },
+    {
+      "id": "size-exchange-2",
+      "query": "衣服买小了，我想花同样的钱拿一件同款大号，不想把订单退掉，怎么办？",
+      "expected_source": "size-exchange.md"
+    },
+    {
+      "id": "warranty-1",
+      "query": "刚买半年的电热水壶不加热了，还能申请保修吗？",
+      "expected_source": "warranty.md"
+    },
+    {
+      "id": "warranty-2",
+      "query": "壶从桌上摔下来摔坏了，能走免费的售后维修吗？",
+      "expected_source": "warranty.md"
+    },
+    {
+      "id": "delivery-address-1",
+      "query": "订单已经发货了，怎么修改收货地址？",
+      "expected_source": "delivery-address.md"
+    },
+    {
+      "id": "delivery-address-2",
+      "query": "包裹还没出仓，填错了送货地点，现在还能自己改吗？",
+      "expected_source": "delivery-address.md"
+    },
+    {
+      "id": "pickup-code-1",
+      "query": "驿站取件码的短信删了，在哪儿重新查看？",
+      "expected_source": "pickup-code.md"
+    },
+    {
+      "id": "pickup-code-2",
+      "query": "包裹到了代收点，手机里找不到开柜要用的那串数字，去哪里找？",
+      "expected_source": "pickup-code.md"
+    },
+    {
+      "id": "damaged-parcel-1",
+      "query": "收到的商品碎了，申请到货破损需要拍什么照片？",
+      "expected_source": "damaged-parcel.md"
+    },
+    {
+      "id": "damaged-parcel-2",
+      "query": "拆箱发现杯子已经裂开了，应该先保留哪些证据再找售后？",
+      "expected_source": "damaged-parcel.md"
+    },
+    {
+      "id": "duplicate-payment-1",
+      "query": "同一订单重复扣款，要给客服提供哪些信息？",
+      "expected_source": "duplicate-payment.md"
+    },
+    {
+      "id": "duplicate-payment-2",
+      "query": "买一件东西账上却少了两笔钱，我需要把哪两个交易凭证交给客服？",
+      "expected_source": "duplicate-payment.md"
+    },
+    {
+      "id": "privacy-data-1",
+      "query": "隐私中心申请的个人数据副本可以下载多久？",
+      "expected_source": "privacy-data.md"
+    },
+    {
+      "id": "privacy-data-2",
+      "query": "我想保存一份平台里和我有关的资料与购买记录，该从哪里申请？",
+      "expected_source": "privacy-data.md"
+    },
+    {
+      "id": "subscription-renewal-1",
+      "query": "关闭自动续费后，本月剩余会员权益还在吗？",
+      "expected_source": "subscription-renewal.md"
+    },
+    {
+      "id": "subscription-renewal-2",
+      "query": "下个月不想再被自动扣钱，但想把这期会员用完，该怎么弄？",
+      "expected_source": "subscription-renewal.md"
+    },
+    {
+      "id": "cancel-order-1",
+      "query": "付款后订单还没打包，能直接取消吗？",
+      "expected_source": "cancel-order.md"
+    },
+    {
+      "id": "cancel-order-2",
+      "query": "刚下单就反悔了，东西还没开始装箱，我在哪里撤销购买？",
+      "expected_source": "cancel-order.md"
+    },
+    {
+      "id": "delivery-tracking-1",
+      "query": "快递揽收后超过四十八小时没有更新怎么办？",
+      "expected_source": "delivery-tracking.md"
+    },
+    {
+      "id": "delivery-tracking-2",
+      "query": "运单好久一直停在第一站，我在哪儿找负责运输的人帮我查？",
+      "expected_source": "delivery-tracking.md"
+    },
+    {
+      "id": "miss-astronomy",
+      "query": "为什么太阳日和恒星日的长度不一样？",
+      "expected_source": null
+    },
+    {
+      "id": "miss-hiking",
+      "query": "高海拔徒步时如何根据等高线挑选缓坡路线？",
+      "expected_source": null
+    },
+    {
+      "id": "miss-bank-card",
+      "query": "如果当初付款的银行卡已注销，退款资金会走什么渠道？",
+      "expected_source": null
+    },
+    {
+      "id": "miss-customs-invoice",
+      "query": "能否开具跨境清关用的商业发票，表格里要填哪些报关字段？",
+      "expected_source": null
+    }
+  ]
+}

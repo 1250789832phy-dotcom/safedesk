@@ -6,18 +6,30 @@ import sqlite3
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Annotated, Literal
+from typing import Annotated, Callable, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from context.index import DEFAULT_SEARCH_LIMIT, ContextIndex, chunk_markdown, chunk_python
+from context.embedding import ApiEmbedding
+from context.index import DEFAULT_SEARCH_LIMIT, MIN_COSINE, ContextIndex, chunk_markdown, chunk_python
 from context.retrieval import retrieve
 
 DEFAULT_DB = Path(__file__).resolve().parents[1] / "data" / "evaluation-hub.sqlite3"
 Name = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
 Source = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 Mode = Literal["keyword", "embedding", "hybrid"]
+Provider = Literal["local_hash", "api"]
+_LOCAL_EMBEDDING = {"name": "local_hash_embedding", "dimensions": 256}
+
+
+class ProviderUnavailable(RuntimeError):
+    pass
+
+
+class EmbeddingEvaluationError(RuntimeError):
+    pass
+
 MAX_CHUNKS = 1000
 MAX_VERSION = 2**63 - 1
 
@@ -71,8 +83,17 @@ class RunConfig(BaseModel):
     dataset: Name
     version: int = Field(ge=1, le=MAX_VERSION)
     mode: Mode = "keyword"
+    provider: Provider = "local_hash"
     rerank: bool = True
     token_budget: int = Field(default=1200, ge=0, le=100_000)
+    similarity_threshold: float = Field(default=MIN_COSINE, ge=-1.0, le=1.0)
+
+
+    @model_validator(mode="after")
+    def validate_provider(self):
+        if self.mode == "keyword" and self.provider == "api":
+            raise ValueError("API Embedding requires embedding or hybrid retrieval")
+        return self
 
 
 def _json(value) -> str:
@@ -91,8 +112,10 @@ def _location(chunk):
     return {"source": chunk.source, "start_line": chunk.start_line, "end_line": chunk.end_line}
 
 
-def _score(dataset: dict, config: RunConfig):
-    if config.mode == "keyword":
+def _score(dataset: dict, config: RunConfig, provider: ApiEmbedding | None):
+    if provider is not None:
+        index = ContextIndex.from_documents(dataset["documents"], embedding_provider=provider)
+    elif config.mode == "keyword":
         index = ContextIndex.from_documents(dataset["documents"], embedding_provider=None)
     else:
         index = ContextIndex.from_documents(dataset["documents"])
@@ -102,6 +125,7 @@ def _score(dataset: dict, config: RunConfig):
         _, ranked, selection = retrieve(
             index, case["query"], mode=config.mode, rerank=config.rerank,
             token_budget=config.token_budget,
+            similarity_threshold=config.similarity_threshold,
         )
         rank = next((i for i, chunk in enumerate(ranked, 1) if chunk.source == expected), None)
         if expected is None:
@@ -136,8 +160,23 @@ def _score(dataset: dict, config: RunConfig):
 
 
 class EvalHub:
-    def __init__(self, db: Path | str = DEFAULT_DB):
+    def __init__(
+        self, db: Path | str = DEFAULT_DB, *, api_provider: Callable[[], ApiEmbedding | None] | None = None,
+    ):
         self.db = Path(db)
+        self._api_provider = api_provider
+
+    @staticmethod
+    def _describe_api(provider: ApiEmbedding) -> dict:
+        return {"name": provider.name, "protocol": provider.protocol, "dimensions": provider.dim}
+
+    def list_providers(self) -> list[dict]:
+        provider = self._api_provider() if self._api_provider else None
+        return [
+            {"id": "local_hash", "available": True, **_LOCAL_EMBEDDING},
+            {"id": "api", "available": provider is not None,
+             **(self._describe_api(provider) if provider is not None else {})},
+        ]
 
     @contextmanager
     def _connect(self):
@@ -209,16 +248,34 @@ class EvalHub:
 
     def run(
         self, dataset: str, version: int, *, mode: Mode = "keyword",
-        rerank: bool = True, token_budget: int = 1200,
+        provider: Provider = "local_hash", rerank: bool = True, token_budget: int = 1200,
+        similarity_threshold: float = MIN_COSINE,
     ) -> dict:
         config = RunConfig(
-            dataset=dataset, version=version, mode=mode, rerank=rerank, token_budget=token_budget
+            dataset=dataset, version=version, mode=mode, provider=provider,
+            rerank=rerank, token_budget=token_budget,
+            similarity_threshold=similarity_threshold,
         )
         snapshot = self.get_dataset(config.dataset, config.version)
-        metrics, cases = _score(snapshot, config)
+        selected = None
+        if config.provider == "api":
+            selected = self._api_provider() if self._api_provider else None
+            if selected is None:
+                raise ProviderUnavailable("请先在语义检索设置中启用 API Embedding。")
+        try:
+            metrics, cases = _score(snapshot, config, selected)
+        except (RuntimeError, ValueError) as error:
+            if selected is None:
+                raise
+            raise EmbeddingEvaluationError("Embedding API 评测失败，请检查模型、网络和额度。") from error
+        embedding = (
+            self._describe_api(selected) if selected is not None
+            else _LOCAL_EMBEDDING.copy() if config.mode != "keyword" else None
+        )
         report = {
             "id": uuid4().hex, "created_at": _now(), "kind": "offline_retrieval",
             "config": config.model_dump(), "dataset_digest": snapshot["digest"],
+            "embedding": embedding,
             "metrics": metrics, "cases": cases,
         }
         with self._connect() as conn:

@@ -5,7 +5,9 @@ import json
 from pydantic import ValidationError
 
 from agent.changes import ChangeManager
-from agent.models import OutputPreference, Plan, TaskRecord, TaskStatus, ToolResult
+from agent.models import (
+    OutputPreference, Plan, TaskRecord, TaskStatus, ToolResult, VerificationResult,
+)
 from agent.planner import (
     MockPlanner,
     OpenAIResponsesPlanner,
@@ -14,6 +16,8 @@ from agent.planner import (
 )
 from agent.state import transition
 from agent.tools import ToolError, ToolRegistry
+from agent.verifier import RuleVerifier, Verdict, Verifier, verifier_from_environment
+from context.embedding_config import remote_index_from_environment
 from context.index import ContextIndex
 from context.retrieval import retrieve
 
@@ -30,6 +34,7 @@ class AgentService:
         context_token_budget: int = 1200,
         retrieval_mode: str = "embedding",
         rerank_context: bool = True,
+        verifier: Verifier | None = None,
     ):
         if max_steps < 1 or max_duration_seconds <= 0 or context_token_budget < 0:
             raise ValueError("Agent budgets must be positive")
@@ -42,6 +47,8 @@ class AgentService:
         ):
             raise ValueError("Vector retrieval requires an embedding provider")
         self.planner = planner or MockPlanner()
+        self._evidence_verifier = RuleVerifier()
+        self.verifier = verifier
         self.tools = tools or ToolRegistry()
         self.max_steps = max_steps
         self.max_duration_seconds = max_duration_seconds
@@ -61,16 +68,21 @@ class AgentService:
         import os
 
         from agent.tools import PROJECT_ROOT
-        from context.index import ContextIndex
 
-        context_index = ContextIndex.from_project(PROJECT_ROOT)
+        context_index = remote_index_from_environment()
+        retrieval_mode = "hybrid" if context_index is not None else "embedding"
+        if context_index is None:
+            context_index = ContextIndex.from_project(PROJECT_ROOT)
+        verifier = verifier_from_environment()
+        planner = None
         if os.getenv("SAFE_DESK_MODEL", "mock").lower() == "openai":
             try:
                 planner = OpenAIResponsesPlanner.from_environment()
             except ValueError as error:
                 planner = UnavailablePlanner(str(error))
-            return cls(planner=planner, context_index=context_index)
-        return cls(context_index=context_index)
+        return cls(
+            planner=planner, context_index=context_index, retrieval_mode=retrieval_mode, verifier=verifier,
+        )
 
     def submit(
         self,
@@ -101,10 +113,17 @@ class AgentService:
 
         plan_request = request
         if self.context_index is not None:
-            mode, _, selection = retrieve(
-                self.context_index, request, mode=self.retrieval_mode,
-                rerank=self.rerank_context, token_budget=self.context_token_budget,
-            )
+            if self.retrieval_mode != "keyword":
+                record.retrieval_provider = getattr(
+                    self.context_index.embedding_provider, "name", "local_hash_embedding",
+                )
+            try:
+                mode, _, selection = retrieve(
+                    self.context_index, request, mode=self.retrieval_mode,
+                    rerank=self.rerank_context, token_budget=self.context_token_budget,
+                )
+            except (ValueError, RuntimeError) as error:
+                return self._fail(record, f"Context retrieval failed: {error}", "retrieval_error")
             record.retrieval_mode = mode
             record.context_sources = list(
                 dict.fromkeys(chunk.source for chunk in selection.included)
@@ -179,13 +198,13 @@ class AgentService:
                     result.error_category or "tool_error",
                 )
 
-        record.status = transition(record.status, TaskStatus.VERIFYING)
         try:
-            record.report = self.planner.finalize(request, plan, record.trace)
+            candidate = self.planner.finalize(
+                request, plan, [result.model_copy(deep=True) for result in record.trace]
+            )
         except Exception as error:
             return self._fail(record, f"Planner error: {error}", "planner_error")
-        record.status = transition(record.status, TaskStatus.SUCCEEDED)
-        return record.model_copy(deep=True)
+        return self._verify(record, candidate, started_at)
 
     def _submit_native(self, record, request, started_at):
         record.status = transition(record.status, TaskStatus.PLANNED)
@@ -209,10 +228,7 @@ class AgentService:
                             "Native planner returned no tool call or final text",
                             "planner_error",
                         )
-                    record.status = transition(record.status, TaskStatus.VERIFYING)
-                    record.report = text
-                    record.status = transition(record.status, TaskStatus.SUCCEEDED)
-                    return record.model_copy(deep=True)
+                    return self._verify(record, text, started_at)
 
                 output_items = list(turn.get("output_items", []))
                 next_items = (
@@ -265,6 +281,48 @@ class AgentService:
             return self._fail(record, str(error), "tool_error")
         except Exception as error:
             return self._fail(record, f"Planner error: {error}", "planner_error")
+
+    def _verify(self, record, candidate, started_at):
+        if not isinstance(candidate, str):
+            return self._fail(record, "Planner returned a non-text report.", "planner_error")
+        record.candidate_report = candidate
+        record.status = transition(record.status, TaskStatus.VERIFYING)
+        try:
+            remaining = self.max_duration_seconds - (self.clock() - started_at)
+            if remaining <= 0:
+                raise TimeoutError
+            evidence = tuple(item.model_copy(deep=True) for item in record.trace)
+            verdict = self._evidence_verifier.verify(
+                record.request, candidate, evidence, timeout_seconds=remaining,
+            )
+            if verdict.decision == "pass" and self.verifier is not None:
+                remaining = self.max_duration_seconds - (self.clock() - started_at)
+                if remaining <= 0:
+                    raise TimeoutError
+                verdict = Verdict.model_validate(self.verifier.verify(
+                    record.request, candidate, evidence, timeout_seconds=remaining,
+                ))
+            result = VerificationResult(decision=verdict.decision, reason=verdict.reason)
+        except TimeoutError:
+            result = VerificationResult(decision="timeout", reason="Verification timed out.")
+        except Exception:
+            result = VerificationResult(decision="error", reason="Verifier failed to return a valid decision.")
+
+        if self.clock() - started_at >= self.max_duration_seconds:
+            result = VerificationResult(decision="timeout", reason="Verification exceeded the task time budget.")
+
+        record.verification = result
+        if result.decision == "pass":
+            record.status = transition(record.status, TaskStatus.SUCCEEDED)
+            record.report = candidate
+        else:
+            target = (
+                TaskStatus.BLOCKED if result.decision in {"insufficient_evidence", "timeout"}
+                else TaskStatus.FAILED
+            )
+            record.status = transition(record.status, target)
+            record.report = f"Verification {result.decision}: {result.reason}"
+        return record.model_copy(deep=True)
 
     def _timed_out(self, started_at: float) -> bool:
         return self.clock() - started_at > self.max_duration_seconds
