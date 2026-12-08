@@ -2,4 +2,5 @@ fastapi==0.141.1
 httpx==0.28.1
 openai==3.37.0
 pytest==9.1.1
+python-multipart==0.0.34
 uvicorn==0.53.0

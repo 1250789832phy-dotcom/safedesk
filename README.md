@@ -1,5 +1,13 @@
 # SafeDesk
 
+## DI-GI 素材工作台（Windows）
+
+已有依赖时，双击 `启动无限画布.cmd`。首次部署请先在项目的 Python 环境安装 `requirements.txt`，再执行 `npm ci --prefix tools/infinite-canvas`。默认入口为 `http://127.0.0.1:19371/`，画布运行数据保存在 `data/di-gi-canvas/`，媒体仍存放在你选择的素材库目录。
+
+打开一张画布，左侧默认显示「素材库」。在同一侧栏切换「素材」「归档」「任务」「配置」，可以批量整理本地文件、按镜头查找并插入画布，也能查看 SafeDesk 的执行记录、独立验收、模型配置和文本备份回滚。
+
+画布基于 basketikun 的 Infinite Canvas（MIT），依赖固定在 `@basketikun/infinite-canvas@1.0.0`；保留上游许可和归属。素材混合检索读取文件名及目录元数据，不识别图像内容。
+
 **一个受控执行代码任务的本地 Agent：规划 → 检索项目上下文 → 调用注册工具 → 生成候选改动 → 人工确认后应用 → 跑固定测试 → 输出验收报告。**
 
 ![CI](https://github.com/1250789832phy-dotcom/safedesk/actions/workflows/ci.yml/badge.svg)

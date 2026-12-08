@@ -1,0 +1,9 @@
+{
+  "scripts": {
+    "postinstall": "node compose-workbench.mjs",
+    "test": "node --test *.test.mjs"
+  },
+  "dependencies": {
+    "@basketikun/infinite-canvas": "1.0.0"
+  }
+}

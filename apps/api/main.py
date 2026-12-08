@@ -18,6 +18,7 @@ from apps.api.architecture import register_architecture
 from apps.api.embedding_settings import register_embedding_settings
 from apps.api.eval_hub import register_evaluation
 from apps.api.settings import register_settings
+from apps.api.studio import register_studio
 from evaluation.hub import DEFAULT_DB, EvalHub
 
 
@@ -41,6 +42,7 @@ def create_app(
     architecture_runtime: ArchitectureRuntime | None = None,
     architecture_configuration_provider=None, architecture_model_client_factory=None,
     state_db: Path = PROJECT_ROOT / "data" / "safedesk-state.sqlite3",
+    studio_settings_path: Path | str | None = None,
 ) -> FastAPI:
     agent_service = service or AgentService.from_environment(state_db=state_db)
     app = FastAPI(title="SafeDesk Agent")
@@ -51,6 +53,11 @@ def create_app(
         load=service is None or settings_path is not None,
     )
     register_settings(app, settings)
+    register_studio(
+        app, studio_settings_path if studio_settings_path is not None else
+        Path(settings_path or SETTINGS_PATH).with_name("studio-settings.json"),
+        recommendation_parent=PROJECT_ROOT.parent,
+    )
     embedding_settings = EmbeddingSettings(
         agent_service, settings.lock,
         Path(settings_path or SETTINGS_PATH).with_name("embedding-settings.json"),
@@ -139,6 +146,7 @@ def create_app(
         return {"status": "ok"}
 
     @app.get("/")
+    @app.get("/agent-workbench", include_in_schema=False)
     def workbench():
         return FileResponse(
             Path(__file__).resolve().parents[2] / "apps" / "web" / "index.html"

@@ -7,8 +7,11 @@
 logs/
 *.log
 data/backups/
+data/.di-gi-ipc/
+data/di-gi-canvas/
 data/model-settings.json
 data/embedding-settings.json
+data/studio-settings.json
 data/task-history-*.json
 *.sqlite
 *.sqlite3
@@ -36,6 +39,7 @@ env/
 *.egg-info/
 build/
 dist/
+node_modules/
 
 # pytest 临时残渣（Windows 下临时目录权限受保护，删不掉时至少别提交）
 pytest-of-*/
